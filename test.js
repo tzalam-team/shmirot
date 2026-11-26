@@ -1,0 +1,81 @@
+// בדיקות למנוע השמירות. הרצה: node test.js
+const S = require('./scheduler.js');
+let fail = 0;
+const ok = (cond, msg) => { console.log((cond ? '  ✓ ' : '  ✗ ') + msg); if (!cond) fail++; };
+
+// --- הגדרות כמו בפלוגה: ש.ג ועמדה צהובה (1 ביום, 2 בלילה), חמ״ל (1) ---
+const posts = [
+  { id: 'p1', name: 'ש.ג', guards: 1, nightGuards: 2 },
+  { id: 'p2', name: 'עמדה צהובה', guards: 1, nightGuards: 2 },
+  { id: 'p3', name: 'חמ״ל', guards: 1 }
+];
+const settings = {};
+const soldiers = Array.from({ length: 88 }, (_, i) => 's' + i);
+
+console.log('משבצות');
+const slots = S.buildSlots(posts, settings, 480);
+const at = (min, post) => slots.find(s => s.s === min && s.post === post);
+ok(slots.length === 37, '12 משמרות × 3 עמדות + תורן מטבח = 37 משבצות (יצא ' + slots.length + ')');
+ok(slots[0].post === S.KITCHEN && slots[0].s === 480 && slots[0].e === 1200 && slots[0].need === 1, 'תורן מטבח אחד 08:00–20:00');
+ok(at(600, 'p1').need === 1, 'ש.ג ב-10:00 — שומר אחד');
+ok(at(1440, 'p1').need === 2, 'ש.ג ב-00:00 — 2 שומרים');
+ok(at(22 * 60, 'p2').need === 2, 'צהובה ב-22:00 — 2 שומרים');
+ok(at(1440, 'p3').need === 1, 'חמ״ל בלילה — שומר אחד');
+
+console.log('הדמיה של 14 ימים, נוכחות משתנה');
+let seed = 11; const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+const boards = []; let date = '2026-11-29'; let worst = 0, sameNight = 0, overlaps = 0, empties = 0;
+const kCount = {}; let kNightBefore = 0, kGuardSameDay = 0;
+for (let d = 0; d < 14; d++) {
+  const present = soldiers.filter(() => rnd() > 0.25);
+  const constraints = { [present[0]]: { dayOnly: true }, [present[1]]: { from: '14:00' } };
+  const res = S.schedule({ date, present, constraints, posts, settings, history: boards, seed: d + 1, tries: 150 });
+  for (const w of res.warnings) { if (w.text === 'משבצת ריקה') empties++; if (w.text.includes('באותו זמן')) overlaps++; }
+  worst += res.warnings.filter(w => w.level === 'warn').length;
+  // מי ששמר אתמול בלילה באותה שעה בדיוק
+  const y = boards[boards.length - 1];
+  if (y) for (const sl of res.slots) if (sl.s >= 22 * 60) for (const id of sl.names) if (y.slots.some(q => q.s === sl.s && q.names.includes(id))) sameNight++;
+  // אילוצים נשמרו
+  ok(!res.slots.some(s => s.names.includes(present[0]) && S.overlapDaily(s.s, s.e, 22 * 60, 6 * 60) > 0), date + ': "רק יום" לא שומר בלילה');
+  // תורן מטבח
+  const ks = res.slots.find(s => s.post === S.KITCHEN);
+  for (const id of ks.names) {
+    kCount[id] = (kCount[id] || 0) + 1;
+    if (res.slots.some(s => s !== ks && s.names.includes(id) && s.s < ks.e && ks.s < s.e)) kGuardSameDay++;
+    if (y && y.slots.some(s => s.post !== S.KITCHEN && s.names.includes(id) && s.e > 22 * 60)) kNightBefore++;
+  }
+  boards.push({ date, status: 'published', present, slots: res.slots });
+  date = S.addDays(date, 1);
+}
+ok(empties === 0, 'אין משבצות ריקות');
+ok(Object.values(kCount).every(n => n === 1), 'תורנות מטבח בתור: אף אחד לא קיבל פעמיים (' + Object.keys(kCount).length + ' תורנים שונים ב-14 ימים)');
+ok(kGuardSameDay === 0, 'תורן מטבח לא שומר בשעות התורנות');
+ok(kNightBefore === 0, 'תורן מטבח לא שמר בלילה שלפני');
+ok(overlaps === 0, 'אף אחד לא בשתי עמדות באותו זמן');
+ok(worst === 0, 'כולם קיבלו מנוחה של 4 שעות לפחות (אזהרות: ' + worst + ')');
+ok(sameNight <= 2, 'כמעט אף אחד לא שומר באותה שעת לילה יומיים ברצף (' + sameNight + ')');
+const H = S.summarizeHistory(boards, date, settings);
+const rates = Object.values(H).filter(h => h.days >= 5).map(h => h.hours / h.days);
+const hard = Object.values(H).filter(h => h.days >= 5).map(h => h.hard / h.days);
+const spread = a => Math.max(...a) - Math.min(...a);
+console.log('    שעות ליום: ' + Math.min(...rates).toFixed(2) + '–' + Math.max(...rates).toFixed(2) + ' | שעות קשות ליום: ' + Math.min(...hard).toFixed(2) + '–' + Math.max(...hard).toFixed(2));
+ok(spread(rates) < 0.6, 'פער שעות ליום בין הלוחמים קטן מ-0.6 שעה');
+
+console.log('זיהוי שמות מרשימה מודבקת');
+const people = [
+  { id: 'a', name: 'גבעוני' }, { id: 'b', name: 'גבעוני משה' }, { id: 'c', name: 'לוי דן' },
+  { id: 'd', name: "ג'קו" }, { id: 'e', name: 'אבו יוסף (יוסי)' }, { id: 'f', name: 'רון כהן' }, { id: 'g', name: 'גל כהן' }
+];
+const m = t => S.matchNames(t, people);
+ok(m('דן לוי').ids.join() === 'c', 'סדר הפוך של שם פרטי ומשפחה');
+ok(m('ג׳קו').ids.join() === 'd', 'גרש עברי במקום גרש רגיל');
+ok(m('גבעוני משה').ids.join() === 'b', '"גבעוני משה" לא מסמן גם את "גבעוני"');
+ok(m('צוות גבעוני\nרון כהן').ids.join() === 'f', 'כותרת "צוות גבעוני" לא מסמנת את גבעוני');
+ok(m('1. גבעוני').ids.join() === 'a', 'מספור ונקודות לא מפריעים');
+ok(m('אבו יוסי').ids.join() === 'e', 'כינוי בסוגריים');
+ok(m('[26/11/2026, 18:02:36] ישראל ישראלי: גל כהן').ids.join() === 'g', 'שורת וואטסאפ עם תאריך ושולח');
+ok(m('כהן').ids.length === 0, 'שם משפחה לבד לא מסמן אף אחד');
+ok(m('יוסי לוי').unknown.length === 1, 'שם לא מוכר מופיע ב"לא זוהו"');
+
+console.log(fail ? '\n❌ ' + fail + ' בדיקות נכשלו' : '\n✅ כל הבדיקות עברו');
+process.exit(fail ? 1 : 0);

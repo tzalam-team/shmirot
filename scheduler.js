@@ -1,0 +1,423 @@
+/*
+ * מנוע סידור שמירות.
+ * רץ בדפדפן (ואפשר גם ב-node לבדיקות). לא תלוי בשרת.
+ *
+ * זמנים: כל לוח שייך לתאריך (YYYY-MM-DD) ומתחיל בשעה מסוימת. בתוך הלוח
+ * הזמנים הם דקות מחצות של אותו תאריך (יכולים לעבור 1440, כלומר למחרת).
+ * לחישובים בין ימים משתמשים בזמן "מוחלט" = מספר יום * 1440 + דקות.
+ */
+(function (root) {
+  'use strict';
+
+  const DAY = 1440;
+
+  const DEFAULT_SETTINGS = {
+    dayStart: '08:00',   // תחילת יום שמירות
+    dayLen: 120,         // אורך משמרת ביום (דקות)
+    nightLen: 120,       // אורך משמרת בלילה (דקות)
+    nightFrom: '22:00', nightTo: '06:00',
+    hardFrom: '00:00', hardTo: '06:00', // השעות הקשות שמתחלקות שווה
+    minRest: 240,        // מנוחה מינימלית בין שמירות (דקות)
+    kitchenCount: 1,     // כמה תורני מטבח ביום (0 = בלי)
+    kitchenFrom: '08:00', kitchenTo: '20:00',
+    windowDays: 14       // כמה ימים אחורה נחשבים להוגנות
+  };
+
+  /* ---------- עזרי זמן ---------- */
+
+  function hm(s) { // "HH:MM" -> דקות
+    const m = /^(\d{1,2}):(\d{2})$/.exec(String(s || '').trim());
+    if (!m) return null;
+    return (+m[1]) * 60 + (+m[2]);
+  }
+  function fmt(min) { // דקות -> "HH:MM" (שעון, בלי יום)
+    min = ((min % DAY) + DAY) % DAY;
+    return String(Math.floor(min / 60)).padStart(2, '0') + ':' + String(min % 60).padStart(2, '0');
+  }
+  function dayIndex(date) { // "YYYY-MM-DD" -> מספר ימים מאז 1970
+    const [y, m, d] = date.split('-').map(Number);
+    return Math.round(Date.UTC(y, m - 1, d) / 864e5);
+  }
+  function dateFromIndex(i) {
+    return new Date(i * 864e5).toISOString().slice(0, 10);
+  }
+  function addDays(date, n) { return dateFromIndex(dayIndex(date) + n); }
+
+  /** כמה דקות מהקטע [s,e) נופלות בחלון שעון יומי [wf,wt) (החלון יכול לעבור חצות) */
+  function overlapDaily(s, e, wf, wt) {
+    if (wf == null || wt == null || wf === wt) return 0;
+    let total = 0;
+    const len = wt > wf ? wt - wf : wt + DAY - wf;
+    for (let k = Math.floor(s / DAY) - 1; k <= Math.floor(e / DAY); k++) {
+      const a = k * DAY + wf, b = a + len;
+      total += Math.max(0, Math.min(e, b) - Math.max(s, a));
+    }
+    return total;
+  }
+
+  function cfg(settings) {
+    const o = Object.assign({}, DEFAULT_SETTINGS, settings || {});
+    return {
+      dayStart: hm(o.dayStart) ?? 480,
+      dayLen: Math.max(15, +o.dayLen || 120),
+      nightLen: Math.max(15, +o.nightLen || 120),
+      nightFrom: hm(o.nightFrom), nightTo: hm(o.nightTo),
+      hardFrom: hm(o.hardFrom), hardTo: hm(o.hardTo),
+      minRest: Math.max(0, +o.minRest || 0),
+      windowDays: Math.max(1, +o.windowDays || 14),
+      kitchenCount: Math.max(0, Math.floor(o.kitchenCount === '' ? 0 : +o.kitchenCount || 0)),
+      kitchenFrom: hm(o.kitchenFrom) ?? 480, kitchenTo: hm(o.kitchenTo) ?? 1200
+    };
+  }
+
+  const KITCHEN = '__kitchen'; // "עמדה" מיוחדת לתורן מטבח
+
+  /** תורן מטבח לא שומר בלילה שלפני: כמה דקות צריך להיות פנוי לפני תחילת התורנות */
+  function kitchenRest(t, c) {
+    if (c.nightFrom == null) return c.minRest;
+    const n = Math.floor((t - c.nightFrom) / DAY) * DAY + c.nightFrom; // תחילת הלילה האחרון לפני t
+    return Math.max(c.minRest, t - n);
+  }
+
+  /* ---------- בניית משבצות ---------- */
+
+  /**
+   * יוצר את רשימת המשבצות ללוח: לכל עמדה פעילה, לכל משמרת, כמה שומרים צריך.
+   * המשמרות זהות לכל העמדות. במעבר בין יום ללילה משמרת נחתכת.
+   */
+  function buildSlots(posts, settings, startMin) {
+    const c = cfg(settings);
+    const start = startMin == null ? c.dayStart : startMin;
+    const end = start + DAY;
+    const inNight = t => overlapDaily(t, t + 1, c.nightFrom, c.nightTo) > 0;
+    // נקודות המעבר יום/לילה בתוך הלוח
+    const marks = [];
+    for (let k = -1; k <= 2; k++) {
+      if (c.nightFrom != null) marks.push(k * DAY + c.nightFrom);
+      if (c.nightTo != null) marks.push(k * DAY + c.nightTo);
+    }
+    const times = [];
+    let t = start;
+    while (t < end) {
+      const len = inNight(t) ? c.nightLen : c.dayLen;
+      let next = Math.min(t + len, end);
+      for (const m of marks) if (m > t && m < next) next = m;
+      times.push([t, next]);
+      t = next;
+    }
+    const slots = [];
+    const active = (posts || []).filter(p => p.active !== false && (+p.guards || 0) > 0);
+    for (const [s, e] of times) {
+      for (const p of active) {
+        const pf = hm(p.from), pt = hm(p.to);
+        let ss = s, ee = e;
+        if (pf != null && pt != null && pf !== pt) {
+          // העמדה פעילה רק בחלק מהיממה: חותכים את המשמרת לחלון
+          const len = pt > pf ? pt - pf : pt + DAY - pf;
+          let best = null;
+          for (let k = Math.floor(s / DAY) - 1; k <= Math.floor(e / DAY); k++) {
+            const a = Math.max(s, k * DAY + pf), b = Math.min(e, k * DAY + pf + len);
+            if (b > a && (!best || b - a > best[1] - best[0])) best = [a, b];
+          }
+          if (!best) continue;
+          [ss, ee] = best;
+        }
+        // מספר שומרים: בלילה אפשר מספר אחר (ריק = כמו ביום)
+        const ng = +p.nightGuards;
+        const need = inNight(ss) && ng > 0 ? ng : +p.guards;
+        slots.push({ s: ss, e: ee, post: p.id, need: Math.max(1, Math.floor(need)), names: [] });
+      }
+    }
+    // תורן מטבח: משבצת אחת ליום, ראשונה ברשימה
+    if (c.kitchenCount > 0) {
+      const ks = c.kitchenFrom < start ? c.kitchenFrom + DAY : c.kitchenFrom;
+      let ke = c.kitchenTo < start ? c.kitchenTo + DAY : c.kitchenTo;
+      if (ke <= ks) ke += DAY;
+      slots.unshift({ s: ks, e: ke, post: KITCHEN, need: c.kitchenCount, names: [] });
+    }
+    return slots;
+  }
+
+  /* ---------- היסטוריה ---------- */
+
+  /**
+   * מסכם לוחות שפורסמו לפני התאריך המבוקש: שעות, שעות קשות, ימים נוכחות,
+   * שעות שעון שבהן שמר לאחרונה, עמדות לאחרונה, ומתי סיים לשמור לאחרונה.
+   */
+  function summarizeHistory(boards, date, settings) {
+    const c = cfg(settings);
+    const target = dayIndex(date);
+    const H = {};
+    const get = id => H[id] || (H[id] = { hours: 0, hard: 0, days: 0, shifts: 0, kitchen: 0, hourW: new Float32Array(24), postW: {}, lastEnd: -Infinity });
+    for (const b of boards || []) {
+      if (!b || b.status !== 'published' || !b.date) continue;
+      const di = dayIndex(b.date);
+      const ago = target - di;
+      if (ago < 1) continue; // רק ימים קודמים
+      const base = di * DAY;
+      for (const sl of b.slots || []) {
+        for (const id of sl.names || []) {
+          if (!id) continue;
+          const h = get(id);
+          h.lastEnd = Math.max(h.lastEnd, base + sl.e);
+          if (sl.post === KITCHEN) h.kitchen++; // תורנויות נספרות על כל התקופה, לפי תור
+        }
+      }
+      if (ago > c.windowDays) continue;
+      for (const id of b.present || []) get(id).days++;
+      const w = ago === 1 ? 3 : ago === 2 ? 2 : ago === 3 ? 1 : 0; // כמה "טרי" היום הזה
+      for (const sl of b.slots || []) {
+        if (sl.post === KITCHEN) continue; // לא נספר בשעות שמירה
+        const dur = sl.e - sl.s;
+        const hard = overlapDaily(base + sl.s, base + sl.e, c.hardFrom, c.hardTo);
+        for (const id of sl.names || []) {
+          if (!id) continue;
+          const h = get(id);
+          h.hours += dur / 60; h.hard += hard / 60; h.shifts++;
+          if (w) {
+            for (let m = sl.s; m < sl.e; m += 60) h.hourW[Math.floor(((m % DAY) + DAY) % DAY / 60)] += w;
+            h.postW[sl.post] = (h.postW[sl.post] || 0) + w;
+          }
+        }
+      }
+    }
+    return H;
+  }
+
+  /* ---------- אילוצים ---------- */
+
+  /** האם הלוחם יכול לשמור במשבצת (בלי קשר לשאר הלוח) */
+  function allowed(con, sl, c, start) {
+    if (!con) return true;
+    if (con.dayOnly && overlapDaily(sl.s, sl.e, c.nightFrom, c.nightTo) > 0) return false;
+    // "זמין מ/עד" בתוך ה-24 שעות של הלוח (שעה לפני תחילת הלוח = למחרת)
+    const rel = x => { x = hm(x); if (x == null) return null; return x < start ? x + DAY : x; };
+    const f = rel(con.from), t = rel(con.to);
+    if (f != null && sl.s < f) return false;
+    if (t != null && sl.e > (t <= (f ?? start) ? t + DAY : t)) return false;
+    return true;
+  }
+
+  /* ---------- הסידור ---------- */
+
+  function rng(seed) { // מחולל אקראי פשוט עם זרע
+    let x = (seed >>> 0) || 1;
+    return () => { x ^= x << 13; x >>>= 0; x ^= x >> 17; x ^= x << 5; x >>>= 0; return x / 4294967296; };
+  }
+
+  /**
+   * בונה לוח הוגן.
+   * input: { date, present:[id], constraints:{id:{dayOnly,from,to}}, posts, settings, history:boards, seed, tries }
+   * מחזיר: { slots, warnings, score }
+   */
+  function schedule(input) {
+    const c = cfg(input.settings);
+    const start = input.startMin == null ? c.dayStart : input.startMin;
+    const base = dayIndex(input.date) * DAY;
+    const present = (input.present || []).slice();
+    const cons = input.constraints || {};
+    const hist = summarizeHistory(input.history, input.date, input.settings);
+    const H = id => hist[id] || { hours: 0, hard: 0, days: 0, shifts: 0, kitchen: 0, hourW: new Float32Array(24), postW: {}, lastEnd: -Infinity };
+    const template = buildSlots(input.posts, input.settings, start);
+    const tries = input.tries || 300;
+    const rand = rng(input.seed || Date.now());
+
+    // סדר המשבצות: לפי זמן, ובתוך אותו זמן קודם הקשות (לילה) כדי שיקבלו את הבחירה הטובה
+    template.forEach((sl, i) => {
+      sl.i = i;
+      sl.hardMin = overlapDaily(sl.s, sl.e, c.hardFrom, c.hardTo);
+      sl.hourKeys = [];
+      for (let m = sl.s; m < sl.e; m += 60) sl.hourKeys.push(Math.floor((m % DAY) / 60));
+    });
+
+    let best = null;
+    for (let attempt = 0; attempt < tries; attempt++) {
+      const res = attemptOnce();
+      if (!best || res.score < best.score) best = res;
+    }
+    best.warnings = check({
+      date: input.date, slots: best.slots, present, constraints: cons, settings: input.settings,
+      history: input.history, startMin: start, posts: input.posts
+    });
+    return best;
+
+    function attemptOnce() {
+      const noise = 0.15 + rand() * 0.6;
+      const st = {};
+      for (const id of present) {
+        const h = H(id);
+        st[id] = { hours: 0, hard: 0, busy: [], lastEnd: h.lastEnd - base, sameHour: 0, posts: {} };
+      }
+      const slots = template.map(t => ({ s: t.s, e: t.e, post: t.post, need: t.need, names: [] }));
+      let penalty = 0;
+      for (let i = 0; i < template.length; i++) {
+        const t = template[i], sl = slots[i];
+        for (let k = 0; k < t.need; k++) {
+          let pick = null, pickCost = Infinity;
+          for (const id of present) {
+            const s = st[id];
+            if (sl.names.includes(id)) continue;
+            if (!allowed(cons[id], t, c, start)) continue;
+            if (s.busy.some(([a, b]) => a < t.e && t.s < b)) continue;
+            const h = H(id);
+            const days = h.days + 1;
+            const dur = (t.e - t.s) / 60;
+            let cost = 0;
+            if (t.post === KITCHEN) {
+              // תורן מטבח: לפי תור (מי שעשה הכי מעט), ולא מי ששמר בלילה שלפני
+              const lastK = Math.max(s.lastEnd, ...s.busy.filter(([, b]) => b <= t.s).map(([, b]) => b));
+              if (t.s - lastK < kitchenRest(t.s, c)) cost += 1000;
+              cost += 10 * h.kitchen + 2 * h.kitchen / days + noise * 2 * rand();
+              if (cost < pickCost) { pickCost = cost; pick = id; }
+              continue;
+            }
+            // 1. מנוחה
+            const rest = t.s - Math.max(s.lastEnd, ...s.busy.filter(([, b]) => b <= t.s).map(([, b]) => b));
+            if (rest < c.minRest) cost += 1000 + (c.minRest - rest);
+            else cost -= Math.min(rest, 12 * 60) / 600; // עדיפות קלה למי שנח יותר
+            // 2. סך שעות (ממוצע ליום נוכחות, כולל היום)
+            cost += 3 * (h.hours + s.hours + dur) / days;
+            // 3. שעות קשות
+            if (t.hardMin) cost += 4 * (h.hard + s.hard + t.hardMin / 60) / days;
+            //    ולא באותה שעה כמו בימים האחרונים
+            let same = 0;
+            for (const k2 of t.hourKeys) same += h.hourW[k2];
+            cost += (t.hardMin ? 1.2 : 0.4) * same;
+            // 4. החלפת עמדות
+            cost += 0.6 * ((h.postW[t.post] || 0) + 2 * (s.posts[t.post] || 0));
+            cost += noise * 2 * rand();
+            if (cost < pickCost) { pickCost = cost; pick = id; }
+          }
+          if (pick == null) { penalty += 10000; sl.names.push(''); continue; }
+          const s = st[pick];
+          sl.names.push(pick);
+          s.busy.push([t.s, t.e]);
+          if (t.post === KITCHEN) { s.hours += 3; if (pickCost >= 1000) penalty += pickCost; continue; } // יום תורנות = פחות שמירות
+          s.hours += (t.e - t.s) / 60;
+          s.hard += t.hardMin / 60;
+          s.posts[t.post] = (s.posts[t.post] || 0) + 1;
+          if (pickCost >= 1000) penalty += pickCost;
+        }
+      }
+      // ציון כולל: פיזור שעות ושעות קשות בין הלוחמים + חזרות
+      const rates = [], hards = [];
+      let reps = 0;
+      for (const id of present) {
+        const h = H(id), s = st[id], days = h.days + 1;
+        rates.push((h.hours + s.hours) / days);
+        hards.push((h.hard + s.hard) / days);
+        for (const p in s.posts) if (s.posts[p] > 1) reps += s.posts[p] - 1;
+      }
+      for (let i = 0; i < template.length; i++) for (const id of slots[i].names) {
+        for (const k2 of template[i].hourKeys) reps += H(id).hourW[k2] * (template[i].hardMin ? 0.5 : 0.15);
+      }
+      const score = penalty + 20 * variance(rates) + 30 * variance(hards) + reps;
+      return { slots, score };
+    }
+  }
+
+  function variance(a) {
+    if (!a.length) return 0;
+    const m = a.reduce((x, y) => x + y, 0) / a.length;
+    return a.reduce((x, y) => x + (y - m) * (y - m), 0) / a.length;
+  }
+
+  /**
+   * בודק לוח (גם אחרי עריכה ידנית) ומחזיר אזהרות.
+   * כל אזהרה: { level:'bad'|'warn', text, ids:[soldier], slot:index }
+   */
+  function check(input) {
+    const c = cfg(input.settings);
+    const start = input.startMin == null ? c.dayStart : input.startMin;
+    const base = dayIndex(input.date) * DAY;
+    const hist = summarizeHistory(input.history, input.date, input.settings);
+    const cons = input.constraints || {};
+    const present = new Set(input.present || []);
+    const out = [];
+    const per = {};
+    (input.slots || []).forEach((sl, i) => {
+      const empty = (sl.need || 0) - (sl.names || []).filter(Boolean).length;
+      if ((sl.names || []).some(x => !x) || empty > 0) out.push({ level: 'bad', text: 'משבצת ריקה', slot: i, ids: [] });
+      for (const id of sl.names || []) {
+        if (!id) continue;
+        (per[id] = per[id] || []).push(i);
+        if (!present.has(id)) out.push({ level: 'warn', text: 'לא מסומן כנוכח', slot: i, ids: [id] });
+        if (!allowed(cons[id], sl, c, start)) out.push({ level: 'warn', text: cons[id] && cons[id].dayOnly ? 'מסומן "רק יום"' : 'מחוץ לשעות שהוא זמין', slot: i, ids: [id] });
+      }
+    });
+    for (const id in per) {
+      const list = per[id].map(i => input.slots[i]).map((sl, j) => ({ sl, i: per[id][j] })).sort((a, b) => a.sl.s - b.sl.s);
+      const h = hist[id];
+      let prevEnd = h ? h.lastEnd - base : -Infinity;
+      for (const { sl, i } of list) {
+        if (sl.s < prevEnd) out.push({ level: 'bad', text: sl.post === KITCHEN ? 'שומר בזמן התורנות' : 'שומר בשתי עמדות באותו זמן', slot: i, ids: [id] });
+        else if (sl.post === KITCHEN && sl.s - prevEnd < kitchenRest(sl.s, c)) out.push({ level: 'warn', text: 'שמר בלילה שלפני התורנות', slot: i, ids: [id] });
+        else if (sl.s - prevEnd < c.minRest) out.push({ level: 'warn', text: 'מנוחה של ' + fmtDur(sl.s - prevEnd) + ' בלבד', slot: i, ids: [id] });
+        prevEnd = Math.max(prevEnd, sl.e);
+      }
+    }
+    return out;
+  }
+
+  function fmtDur(m) {
+    const h = Math.floor(m / 60), r = m % 60;
+    return (h ? h + ' ש׳' : '') + (h && r ? ' ' : '') + (r ? r + ' ד׳' : '') || '0';
+  }
+
+  /** סטטיסטיקה להצגה: לכל לוחם בחלון הזמן (כולל לוח נוסף אופציונלי) */
+  function stats(boards, untilDate, settings, extra) {
+    const all = (boards || []).filter(b => b.status === 'published' && b.date !== (extra && extra.date));
+    if (extra) all.push(Object.assign({}, extra, { status: 'published' }));
+    return summarizeHistory(all, addDays(untilDate, 1), settings);
+  }
+
+  /* ---------- זיהוי שמות מרשימה מודבקת ---------- */
+
+  // מנקה טקסט: גרשיים, סימנים, ספרות, אימוג'ים → מילים בעברית/אנגלית
+  function words(t) {
+    return String(t || '')
+      .replace(/[׳'`´"״]/g, '')
+      .replace(/[^֐-׿a-zA-Z\s]/g, ' ')
+      .split(/\s+/).filter(Boolean);
+  }
+
+  /**
+   * מקבל טקסט חופשי (למשל הודעת וואטסאפ) ורשימת לוחמים, ומחזיר מי זוהה.
+   * לוחם מזוהה אם כל המילים של השם שלו מופיעות באותה שורה (בכל סדר).
+   * אם בשורה זוהו גם "כהן" וגם "כהן משה" — נשאר רק השם הארוך.
+   * מחזיר { ids:[...], unknown:[שורות שלא זוהה בהן אף אחד] }
+   */
+  function matchNames(text, soldiers) {
+    const variants = soldiers.map(s => {
+      const name = String(s.name || '');
+      const paren = /\(([^)]+)\)/.exec(name);
+      const base = words(name.replace(/\([^)]*\)/g, ' '));
+      const list = [base];
+      if (paren) { // "לוי יהונתן (יוני)" → גם "לוי יוני"
+        const alt = words(paren[1]);
+        if (base.length > 1 && alt.length) list.push(base.slice(0, -1).concat(alt));
+      }
+      return { id: s.id, list: list.filter(v => v.length) };
+    });
+    const ids = new Set(), unknown = [];
+    for (const raw of String(text || '').split(/\n/)) {
+      // מורידים "צוות X" (כותרות), חותמות זמן של וואטסאפ ושם השולח
+      let line = raw.replace(/^\s*\[[^\]]*\]\s*[^:]{0,40}:\s*/, '').replace(/צוות\s+\S+/g, ' ');
+      const w = new Set(words(line));
+      if (!w.size) continue;
+      const hits = [];
+      for (const v of variants) {
+        const m = v.list.find(ws => ws.every(x => w.has(x)));
+        if (m) hits.push({ id: v.id, ws: m });
+      }
+      const keep = hits.filter(h => !hits.some(o => o !== h && o.ws.length > h.ws.length && h.ws.every(x => o.ws.includes(x))));
+      keep.forEach(h => ids.add(h.id));
+      if (!keep.length && /[֐-׿]{2,}/.test(line)) unknown.push(raw.trim());
+    }
+    return { ids: [...ids], unknown };
+  }
+
+  const api = { KITCHEN, kitchenRest, matchNames, DEFAULT_SETTINGS, hm, fmt, fmtDur, dayIndex, addDays, overlapDaily, buildSlots, summarizeHistory, schedule, check, stats, allowed, cfg };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.Scheduler = api;
+})(typeof self !== 'undefined' ? self : this);
