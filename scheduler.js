@@ -150,21 +150,23 @@
     const H = {};
     const get = id => H[id] || (H[id] = { hours: 0, hard: 0, days: 0, shifts: 0, kitchen: 0, prevNight: false, hourW: new Float32Array(24), postW: {}, lastEnd: -Infinity });
     for (const b of boards || []) {
-      if (!b || b.status !== 'published' || !b.date) continue;
+      if (!b || !b.date) continue;
       const di = dayIndex(b.date);
       const ago = target - di;
       if (ago < 1) continue; // רק ימים קודמים
       const base = di * DAY;
+      const published = b.status === 'published';
+      // מנוחה ולילה קודם: גם מלוח שנשמר רק כטיוטה (כדי שלא יעלה מישהו שעתיים אחרי ששמר)
       for (const sl of b.slots || []) {
         for (const id of sl.names || []) {
           if (!id) continue;
           const h = get(id);
           h.lastEnd = Math.max(h.lastEnd, base + sl.e);
-          if (sl.post === KITCHEN) h.kitchen++; // תורנויות נספרות על כל התקופה, לפי תור
+          if (sl.post === KITCHEN) { if (published) h.kitchen++; } // תורנויות נספרות על כל התקופה, לפי תור
           else if (ago === 1 && overlapDaily(base + sl.s, base + sl.e, c.nightFrom, c.nightTo) > 0) h.prevNight = true; // שמר בלילה של אתמול
         }
       }
-      if (ago > c.windowDays) continue;
+      if (!published || ago > c.windowDays) continue; // הוגנות: רק לוחות שפורסמו
       for (const id of b.present || []) get(id).days++;
       const w = ago === 1 ? 3 : ago === 2 ? 2 : ago === 3 ? 1 : 0; // כמה "טרי" היום הזה
       for (const sl of b.slots || []) {
@@ -208,7 +210,8 @@
 
   /**
    * בונה לוח הוגן.
-   * input: { date, present:[id], constraints:{id:{dayOnly,from,to}}, posts, settings, history:boards, seed, tries }
+   * input: { date, present:[id], constraints:{id:{dayOnly,from,to}}, posts, settings, history:boards, seed, tries,
+ *          pins:[{post, s, id}] — שיבוץ מראש }
    * מחזיר: { slots, warnings, score }
    */
   function schedule(input) {
@@ -252,9 +255,21 @@
       }
       const slots = template.map(t => ({ s: t.s, e: t.e, post: t.post, need: t.need, names: [] }));
       let penalty = 0;
+      // שיבוץ מראש: הסמל קבע מי במשבצת — שמים אותו קודם, והשאר מסתדר סביבו
+      for (const p of input.pins || []) {
+        const j = template.findIndex(t => t.post === p.post && t.s === p.s);
+        if (j < 0 || !p.id) continue;
+        const t = template[j], sl = slots[j];
+        if (sl.names.includes(p.id) || sl.names.length >= t.need) continue;
+        const s = st[p.id] || (st[p.id] = { hours: 0, hard: 0, busy: [], lastEnd: H(p.id).lastEnd - base, posts: {} });
+        sl.names.push(p.id);
+        s.busy.push([t.s, t.e]);
+        if (t.post === KITCHEN) s.hours += 3;
+        else { s.hours += (t.e - t.s) / 60; s.hard += t.hardMin / 60; s.posts[t.post] = (s.posts[t.post] || 0) + 1; }
+      }
       for (let i = 0; i < template.length; i++) {
         const t = template[i], sl = slots[i];
-        for (let k = 0; k < t.need; k++) {
+        for (let k = sl.names.length; k < t.need; k++) {
           let pick = null, pickCost = Infinity;
           for (const id of present) {
             const s = st[id];

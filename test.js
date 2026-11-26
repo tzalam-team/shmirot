@@ -65,6 +65,19 @@ const spread = a => Math.max(...a) - Math.min(...a);
 console.log('    שעות ליום: ' + Math.min(...rates).toFixed(2) + '–' + Math.max(...rates).toFixed(2) + ' | שעות קשות ליום: ' + Math.min(...hard).toFixed(2) + '–' + Math.max(...hard).toFixed(2));
 ok(spread(rates) < 0.6, 'פער שעות ליום בין הלוחמים קטן מ-0.6 שעה');
 
+console.log('שיבוץ מראש');
+{
+  const present = soldiers.slice(0, 30);
+  const pins = [{ post: 'p1', s: 1440 + 120, id: 's5' }, { post: S.KITCHEN, s: 480, id: 's7' }, { post: 'p2', s: 600, id: 's9' }];
+  const hist = boards.slice(-3);
+  for (let seed = 1; seed <= 3; seed++) {
+    const r = S.schedule({ date, present, posts, settings, history: hist, pins, seed, tries: 80 });
+    const at = (post, st) => r.slots.find(x => x.post === post && x.s === st);
+    ok(at('p1', 1560).names.includes('s5') && at(S.KITCHEN, 480).names[0] === 's7' && at('p2', 600).names.includes('s9'), 'סידור ' + seed + ': השיבוצים הנעולים נשארו במקום');
+    ok(!r.slots.some(x => x !== at('p2', 600) && x.names.includes('s9') && x.s < 600 + 240 + 120 && x.e > 600 - 240), 'סידור ' + seed + ': השאר מסתדר סביב השיבוץ (מנוחה נשמרת)');
+  }
+}
+
 console.log('זיהוי שמות מרשימה מודבקת');
 const people = [
   { id: 'a', name: 'גבעוני' }, { id: 'b', name: 'גבעוני משה' }, { id: 'c', name: 'לוי דן' },

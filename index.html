@@ -135,6 +135,9 @@ button.nm.flagbad{border-color:var(--bad);background:var(--bad-bg);color:var(--b
   .nm{white-space:normal;line-height:1.25} button.nm{font-size:13px;padding:2px 5px;min-height:28px}
   .tt{font-size:9px}
 }
+.pinbox{background:var(--bg);border:1px dashed var(--line);border-radius:8px;padding:10px 12px;margin-top:14px}
+.chips .pin{display:inline-flex;align-items:center;gap:6px;background:var(--panel);border-radius:999px;padding:3px 6px 3px 12px;font-size:13px}
+.chips .pin button{border:0;min-height:0;padding:0 6px;font-size:15px;color:var(--bad)}
 .toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 16px;border-radius:8px;z-index:9;font-size:14px}
 </style>
 </head>
@@ -201,7 +204,7 @@ button.nm.flagbad{border-color:var(--bad);background:var(--bad-bg);color:var(--b
         <ol>
           <li><b>בוחרים תאריך</b> (ברירת המחדל: מחר).</li>
           <li><b>מסמנים מי נמצא:</b> V ליד כל מי שנמצא, כפתור "✗ אף אחד" לצוות שבבית, או "📋 הדבק רשימה" ומדביקים הודעת נוכחות מוואטסאפ.</li>
-          <li><b>לוחצים "סדר שמירות"</b> (כולל תורן מטבח). אפשר לתקן: לוחצים על שם ובוחרים מחליף, או לוחצים על שני שמות כדי להחליף ביניהם. אזהרה צהובה = מנוחה קצרה.</li>
+          <li><b>לוחצים "סדר שמירות"</b> (כולל תורן מטבח). אפשר לתקן: לוחצים על שם ובוחרים מחליף, או לוחצים על שני שמות כדי להחליף ביניהם. אזהרה צהובה = מנוחה קצרה. רוצים לקבוע מישהו מראש? "🔒 שיבוץ מראש" או 🔒 נעל על שם בלוח.</li>
           <li><b>לוחצים "פרסם"</b> ושולחים לקבוצה עם "העתק לוואטסאפ". הלוחמים רואים את הלוח בקישור.</li>
         </ol>
         <p class="muted" style="margin:0">ההוגנות נשמרת לבד: האתר זוכר מי שמר כמה ומתי, ומתחשב בזה בכל סידור. לשונית "הוגנות" מראה את המצב.</p>
@@ -234,6 +237,18 @@ button.nm.flagbad{border-color:var(--bad);background:var(--bad-bg);color:var(--b
         <div id="p-paste-res" class="muted" style="margin-top:8px"></div>
       </div>
       <div class="plist" id="p-list"></div>
+
+      <div class="pinbox">
+        <h3 style="margin:0 0 4px">🔒 שיבוץ מראש <span class="muted">(לא חובה)</span></h3>
+        <p class="muted" style="margin:0 0 8px">קובעים מי יהיה איפה ומתי. הסידור יסתדר סביב זה, וזה נשאר גם כשלוחצים "סדר מחדש". אפשר גם לנעול שם ישירות בלוח.</p>
+        <div class="chips" id="p-pins" style="margin-bottom:8px"></div>
+        <div class="row">
+          <label style="flex:2;min-width:150px">לוחם<select id="pin-who"></select></label>
+          <label style="flex:1;min-width:120px">עמדה<select id="pin-post"></select></label>
+          <label style="flex:1;min-width:120px">שעה<select id="pin-time"></select></label>
+          <button type="button" id="pin-add">+ שבץ</button>
+        </div>
+      </div>
 
       <div class="actions" style="margin:16px 0">
         <button type="button" class="primary" id="p-gen">⚙️ סדר שמירות</button>
@@ -326,11 +341,12 @@ button.nm.flagbad{border-color:var(--bad);background:var(--bad-bg);color:var(--b
   <div class="wrap">
     <span id="eb-what"></span>
     <select id="eb-sel"></select>
+    <button type="button" class="small" id="eb-lock">🔒 נעל</button>
     <button type="button" class="small" id="eb-cancel">סגור</button>
   </div>
 </div>
 
-<script src="scheduler.js?v=7"></script>
+<script src="scheduler.js?v=8"></script>
 <script>
 'use strict';
 const API_URL = 'https://script.google.com/macros/s/AKfycbwubPBm-VSoPr5C7eoI71PT5ykh6QT4lJWXbkmWKYU97vsowKmyLThe_NbyfuS-zILXfg/exec';
@@ -400,8 +416,8 @@ const Demo = (() => {
     adminSaveBoard(c, b, pub){ chk(c); const x = db(); const now = new Date().toISOString();
       const prev = x.boards.find(q=>q.date===b.date);
       let out;
-      if (!pub && prev && prev.status==='published') { prev.draft = {slots:b.slots,present:b.present,here:b.here,constraints:b.constraints,startMin:b.startMin}; out = prev; }
-      else { out = {date:b.date,status:pub?'published':'draft',startMin:b.startMin,present:b.present,here:b.here,constraints:b.constraints,slots:b.slots,updatedAt:now,publishedAt:pub?now:''};
+      if (!pub && prev && prev.status==='published') { prev.draft = {slots:b.slots,present:b.present,here:b.here,constraints:b.constraints,pins:b.pins,startMin:b.startMin}; out = prev; }
+      else { out = {date:b.date,status:pub?'published':'draft',startMin:b.startMin,present:b.present,here:b.here,constraints:b.constraints,pins:b.pins,slots:b.slots,updatedAt:now,publishedAt:pub?now:''};
         x.boards = x.boards.filter(q=>q.date!==b.date).concat(out).sort((a,b)=>a.date<b.date?-1:1); }
       save(x); return out; },
     adminDeleteBoard(c, d){ chk(c); const x = db(); x.boards = x.boards.filter(q=>q.date!==d); save(x); return true; }
@@ -593,6 +609,7 @@ function openEditor(date){
     present: new Set(src ? src.here || src.present : prev ? (prev.here || prev.present).filter(id => activeSoldiers().some(s => s.id === id)) : activeSoldiers().map(s => s.id)),
     constraints: JSON.parse(JSON.stringify(src ? src.constraints || {} : {})),
     slots: src ? JSON.parse(JSON.stringify(src.slots)) : [],
+    pins: JSON.parse(JSON.stringify(src ? src.pins || [] : [])),
     open: new Set(), sel: null, dirty: false
   };
   $('p-date').value = date;
@@ -634,8 +651,58 @@ function renderPlan(){
       '<button type="button" class="small" data-team="' + esc(t ? t.id : '') + '" data-v="0">✗ אף אחד</button></div>' +
       '<div class="plist">' + l.map(item).join('') + '</div></div>';
   }).join('') : '<p class="muted">אין לוחמים. הוסף בלשונית "לוחמים".</p>';
+  renderPins();
   renderBoardEditor();
 }
+
+/* ---------- שיבוץ מראש ---------- */
+
+const pinPosts = () => (S.cfg(D.settings).kitchenCount > 0 ? withK(activePosts()) : activePosts());
+const pinTimes = post => S.buildSlots(activePosts(), D.settings, E.startMin).filter(t => t.post === post);
+const pinOf = (sl, id) => id && E.pins.find(p => p.post === sl.post && p.s === sl.s && p.id === id);
+const postNameOf = id => (withK(D.posts).find(p => p.id === id) || {}).name || id;
+function renderPins(){
+  $('p-pins').innerHTML = E.pins.length ? E.pins.map((p, i) => '<span class="pin">🔒 ' + esc(nameOf(p.id)) + ' · ' + esc(postNameOf(p.post)) + ' · ' +
+    TR(p.s, (pinTimes(p.post).find(t => t.s === p.s) || {e: p.s}).e) + '<button type="button" data-unpin="' + i + '" aria-label="בטל שיבוץ">✕</button></span>').join('')
+    : '<span class="muted">אין שיבוצים מראש.</span>';
+  const who = $('pin-who').value, post = $('pin-post').value;
+  $('pin-who').innerHTML = '<option value="">בחר לוחם</option>' + activeSoldiers().filter(s => ruleOf(s.id) !== 'לא שומרים')
+    .map(s => '<option value="' + esc(s.id) + '">' + esc(s.name) + ' · ' + esc(teamShort(teamById(s.team))) + (E.present.has(s.id) ? '' : ' (לא מסומן)') + '</option>').join('');
+  $('pin-who').value = who;
+  $('pin-post').innerHTML = pinPosts().map(p => '<option value="' + esc(p.id) + '">' + esc(p.name) + '</option>').join('');
+  if (post && pinPosts().some(p => p.id === post)) $('pin-post').value = post;
+  fillPinTimes();
+}
+function fillPinTimes(){
+  const keep = $('pin-time').value;
+  $('pin-time').innerHTML = pinTimes($('pin-post').value).map(t => '<option value="' + t.s + '">\u200E' + S.fmt(t.s) + '–' + S.fmt(t.e) + '\u200E</option>').join('');
+  if (keep && [...$('pin-time').options].some(o => o.value === keep)) $('pin-time').value = keep;
+}
+$('pin-post').onchange = fillPinTimes;
+/** מכניס שיבוץ ללוח שכבר קיים (אם יש), במקום מי שלא נעול */
+function applyPin(p){
+  const sl = E.slots.find(x => x.post === p.post && x.s === p.s);
+  if (!sl || sl.names.includes(p.id)) return;
+  const k = sl.names.findIndex(id => !pinOf(sl, id));
+  if (k >= 0) sl.names[k] = p.id; else sl.names.push(p.id);
+}
+$('pin-add').onclick = () => {
+  const id = $('pin-who').value, post = $('pin-post').value, st = +$('pin-time').value;
+  if (!id) { toast('בחר לוחם'); return; }
+  const t = pinTimes(post).find(x => x.s === st); if (!t) { toast('בחר שעה'); return; }
+  if (E.pins.some(p => p.id === id && p.post === post && p.s === st)) { toast('כבר משובץ'); return; }
+  if (E.pins.filter(p => p.post === post && p.s === st).length >= t.need) { toast('המשבצת כבר מלאה בשיבוצים'); return; }
+  const p = {post, s: st, id};
+  E.pins.push(p);
+  E.present.add(id);
+  applyPin(p);
+  E.dirty = true; renderPlan();
+  toast('שובץ: ' + nameOf(id));
+};
+$('p-pins').addEventListener('click', e => {
+  const b = e.target.closest('button[data-unpin]'); if (!b) return;
+  E.pins.splice(+b.dataset.unpin, 1); E.dirty = true; renderPlan();
+});
 
 $('p-list').addEventListener('click', e => {
   const tb = e.target.closest('button[data-team]');
@@ -692,12 +759,12 @@ $('p-start').onchange = e => { const m = S.hm(e.target.value); if (m != null) { 
 $('p-gen').onclick = () => {
   if (!activePosts().length) { toast('אין עמדות. הוסף בלשונית "עמדות"'); return; }
   if (!guarding().length) { toast('לא סומן אף לוחם שנכנס לסידור'); return; }
-  if (E.slots.length && !confirm('לסדר מחדש? הסידור הנוכחי (כולל שינויים ידניים) יוחלף.')) return;
+  if (E.slots.length && !confirm('לסדר מחדש? הסידור הנוכחי יוחלף.' + (E.pins.length ? ' השיבוצים הנעולים (🔒) יישארו.' : ' (שינויים ידניים יימחקו — כדי לשמור משהו, נעל אותו 🔒)'))) return;
   $('p-gen').disabled = true; $('p-gen-msg').textContent = 'מסדר…';
   setTimeout(() => {
     const res = S.schedule({
       date: E.date, startMin: E.startMin, present: guarding(), constraints: effCons(),
-      posts: activePosts(), settings: D.settings, history: histBefore(E.date), tries: 400
+      posts: activePosts(), settings: D.settings, history: histBefore(E.date), tries: 400, pins: E.pins
     });
     E.slots = res.slots; E.sel = null; E.dirty = true;
     $('p-gen').disabled = false; $('p-gen').textContent = '🔀 סדר מחדש';
@@ -723,7 +790,7 @@ function renderBoardEditor(){
     const f = flag[i + '|' + id];
     const sel = E.sel && E.sel.i === i && E.sel.k === k;
     return '<button type="button" class="nm' + (!id ? ' empty' : '') + (f === 'bad' ? ' flagbad' : f ? ' flag' : '') + (sel ? ' sel' : '') +
-      '" data-i="' + i + '" data-k="' + k + '">' + (id ? esc(nameOf(id)) + '<span class="tt">' + esc(teamShort(teamOf(id))) + '</span>' : '+ ריק') + '</button>';
+      '" data-i="' + i + '" data-k="' + k + '">' + (id ? (pinOf(E.slots[i], id) ? '🔒 ' : '') + esc(nameOf(id)) + '<span class="tt">' + esc(teamShort(teamOf(id))) + '</span>' : '+ ריק') + '</button>';
   }});
   const postName = id => (withK(D.posts).find(p => p.id === id) || {}).name || id;
   $('p-warns').innerHTML = W.length ? W.map(w => {
@@ -761,7 +828,9 @@ $('p-board').addEventListener('click', e => {
     // החלפה בין שתי משבצות
     const a = E.slots[E.sel.i], c = E.slots[i];
     const x = a.names[E.sel.k] || '', y = c.names[k] || '';
+    const pa = pinOf(a, x), pc = pinOf(c, y);
     a.names[E.sel.k] = y; c.names[k] = x;
+    repin(pa, y); repin(pc, x);
     E.sel = null; E.dirty = true; planStatus(); renderBoardEditor();
     return;
   }
@@ -788,14 +857,31 @@ function renderEditbar(){
   }).sort((a, b) => a.bad - b.bad);
   $('eb-sel').innerHTML = '<option value="">החלף ב…</option>' + opts.map(o => '<option value="' + esc(o.s.id) + '">' + (o.bad ? '' : '✓ ') + esc(o.s.name) + ' · ' + esc(teamShort(teamById(o.s.team))) + esc(o.tag) + '</option>').join('') +
     (cur ? '<option value="__empty">— השאר ריק —</option>' : '');
+  $('eb-lock').textContent = pinOf(sl, cur) ? '🔓 שחרר נעילה' : '🔒 נעל';
+  $('eb-lock').hidden = !cur;
   bar.hidden = false;
 }
 $('eb-sel').onchange = e => {
   const v = e.target.value; if (!v || !E.sel) return;
-  E.slots[E.sel.i].names[E.sel.k] = v === '__empty' ? '' : v;
+  const sl = E.slots[E.sel.i], pin = pinOf(sl, sl.names[E.sel.k]);
+  sl.names[E.sel.k] = v === '__empty' ? '' : v;
+  repin(pin, sl.names[E.sel.k]);
   E.sel = null; E.dirty = true; planStatus(); renderBoardEditor();
 };
 $('eb-cancel').onclick = () => { E.sel = null; renderBoardEditor(); };
+/** שיבוץ נעול "נשאר במשבצת": אם מחליפים את מי שבה — השיבוץ עובר למחליף (או מתבטל אם ריק) */
+function repin(pin, newId){
+  if (!pin) return;
+  if (newId) pin.id = newId; else E.pins.splice(E.pins.indexOf(pin), 1);
+}
+$('eb-lock').onclick = () => {
+  if (!E.sel) return;
+  const sl = E.slots[E.sel.i], id = sl.names[E.sel.k];
+  if (!id) { toast('אין מי לנעול'); return; }
+  const p = pinOf(sl, id);
+  if (p) E.pins.splice(E.pins.indexOf(p), 1); else E.pins.push({post: sl.post, s: sl.s, id});
+  E.sel = null; E.dirty = true; planStatus(); renderPins(); renderBoardEditor();
+};
 
 async function saveBoard(publish){
   const btn = publish ? $('p-publish') : $('p-save');
@@ -803,7 +889,7 @@ async function saveBoard(publish){
   if (publish && W.length && !confirm('יש ' + W.length + ' בעיות חמורות (משבצת ריקה / חפיפה). לפרסם בכל זאת?')) return;
   btn.disabled = true;
   try {
-    const b = await api('adminSaveBoard', CODE, { date: E.date, startMin: E.startMin, present: guarding(), here: [...E.present], constraints: E.constraints, slots: E.slots }, publish);
+    const b = await api('adminSaveBoard', CODE, { date: E.date, startMin: E.startMin, present: guarding(), here: [...E.present], constraints: E.constraints, slots: E.slots, pins: E.pins }, publish);
     D.boards = D.boards.filter(x => x.date !== b.date).concat(b).sort((a, c) => a.date < c.date ? -1 : 1);
     E.dirty = false; planStatus();
     toast(publish ? 'פורסם! הלוחמים רואים את הלוח' : 'הטיוטה נשמרה');
