@@ -139,6 +139,15 @@ button.nm.flagbad{border-color:var(--bad);background:var(--bad-bg);color:var(--b
 .pinbox{background:var(--bg);border:1px dashed var(--line);border-radius:8px;padding:10px 12px;margin-top:14px}
 .chips .pin{display:inline-flex;align-items:center;gap:6px;background:var(--panel);border-radius:999px;padding:3px 6px 3px 12px;font-size:13px}
 .chips .pin button{border:0;min-height:0;padding:0 6px;font-size:15px;color:var(--bad)}
+table.cal{min-width:0;font-size:12px}
+table.cal th{padding:4px 3px;text-align:center;font-size:11px;line-height:1.2;white-space:nowrap}
+table.cal td{padding:0;text-align:center;border-inline-start:1px solid var(--line)}
+table.cal td button{border:0;border-radius:0;width:100%;min-width:32px;min-height:30px;padding:0 2px;font-size:11px;color:var(--ink-2)}
+table.cal td.c-h button{background:var(--panel);color:var(--ink-2);font-weight:700}
+table.cal td.c-x button{background:var(--warn-bg);color:var(--warn);font-weight:700}
+table.cal td.c-a button{background:var(--ok-bg);color:var(--ok);font-weight:700}
+table.cal th.tname,table.cal td.tname{position:sticky;right:0;background:var(--paper);text-align:right;padding:4px 8px;font-size:12px;z-index:1;white-space:nowrap}
+table.cal th.today{outline:2px solid var(--olive)}
 .toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 16px;border-radius:8px;z-index:9;font-size:14px}
 </style>
 </head>
@@ -194,6 +203,7 @@ button.nm.flagbad{border-color:var(--bad);background:var(--bad-bg);color:var(--b
       <button role="tab" data-tab="plan" aria-selected="true">סידור</button>
       <button role="tab" data-tab="soldiers">לוחמים</button>
       <button role="tab" data-tab="posts">עמדות</button>
+      <button role="tab" data-tab="cal">לו״ז צוותים</button>
       <button role="tab" data-tab="fair">הוגנות</button>
       <button role="tab" data-tab="settings">הגדרות</button>
     </div>
@@ -304,6 +314,14 @@ button.nm.flagbad{border-color:var(--bad);background:var(--bad-bg);color:var(--b
       </div>
     </div>
 
+    <!-- לו״ז צוותים -->
+    <div class="card" data-panel="cal" hidden>
+      <h2>לו״ז צוותים</h2>
+      <p class="muted">מתי כל צוות בבית. לחיצה על משבצת מחליפה: נמצא → בית → יציאה → הגעה. כשפותחים לוח לתאריך, צוותים שבבית או ביום יציאה לא מסומנים, ומי שמגיע מקבל שעת הגעה (ברירת מחדל בהגדרות). אחר כך רק משלימים בודדים.</p>
+      <div class="tablebox"><table id="c-table" class="cal"></table></div>
+      <div class="actions" style="margin-top:10px"><button type="button" class="primary" id="c-save">שמור לו״ז</button><span class="muted" id="c-msg"></span></div>
+    </div>
+
     <!-- הוגנות -->
     <div class="card" data-panel="fair" hidden>
       <h2>הוגנות</h2>
@@ -331,6 +349,7 @@ button.nm.flagbad{border-color:var(--bad);background:var(--bad-bg);color:var(--b
         <label>תורנות מטבח מ<input type="time" id="g-kitchenFrom" step="900"></label>
         <label>תורנות מטבח עד<input type="time" id="g-kitchenTo" step="900"></label>
         <label>מרווח הגעה / עזיבה<select id="g-moveBuffer"></select></label>
+        <label>שעת הגעה ביום "הגעה" בלו״ז<input type="time" id="g-arriveTime" step="900"></label>
       </div>
       <p class="muted">"שעות קשות" הן השעות שמתחלקות בהכי הרבה הקפדה, כדי שלא אותו אחד יקבל תמיד 02:00. אף אחד לא שומר שני לילות ברצף. תורן מטבח נבחר לפי תור, לא שומר בזמן התורנות ולא שומר בלילה שלפני.</p>
       <div class="actions"><button type="button" class="primary" id="g-save">שמור</button></div>
@@ -348,7 +367,7 @@ button.nm.flagbad{border-color:var(--bad);background:var(--bad-bg);color:var(--b
   </div>
 </div>
 
-<script src="scheduler.js?v=9"></script>
+<script src="scheduler.js?v=10"></script>
 <script>
 'use strict';
 const API_URL = 'https://script.google.com/macros/s/AKfycbwubPBm-VSoPr5C7eoI71PT5ykh6QT4lJWXbkmWKYU97vsowKmyLThe_NbyfuS-zILXfg/exec';
@@ -410,8 +429,9 @@ const Demo = (() => {
   return {
     getPublic(){ const x = db(); const from = S.addDays(today(), -1);
       return { today: today(), soldiers: x.soldiers, posts: x.posts, boards: x.boards.filter(b=>b.status==='published' && b.date>=from) }; },
-    adminLoad(c){ chk(c); const x = db(); return Object.assign({ today: today(), sheetUrl: '' }, x); },
+    adminLoad(c){ chk(c); const x = db(); return Object.assign({ today: today(), sheetUrl: '', calendar: [] }, x); },
     adminSaveSoldiers(c, l){ chk(c); const x = db(); x.soldiers = l.map(s=>Object.assign({}, s, {id: s.id || uid()})); save(x); return x.soldiers; },
+    adminSaveCalendar(c, l){ chk(c); const x = db(); x.calendar = l; save(x); return l; },
     adminSaveTeams(c, l){ chk(c); const x = db(); x.teams = l.map(t=>Object.assign({}, t, {id: t.id || uid()})); save(x); return x.teams; },
     adminSavePosts(c, l){ chk(c); const x = db(); x.posts = l.map(s=>Object.assign({}, s, {id: s.id || uid()})); save(x); return x.posts; },
     adminSaveSettings(c, o){ chk(c); const x = db(); x.settings = o; save(x); return o; },
@@ -560,7 +580,7 @@ async function enterAdmin(code){
 
 function logout(){
   if (E && E.dirty && !confirm('יש שינויים שלא נשמרו. לצאת בכל זאת?')) return;
-  CODE = null; D = null; E = null; LS.set(ADMIN_KEY, null);
+  CODE = null; D = null; E = null; CL = null; LS.set(ADMIN_KEY, null);
   $('admin').hidden = true; $('view').hidden = false; $('editbar').hidden = true;
   $('stamp').textContent = 'לוחם'; $('btn-admin').textContent = 'כניסת סמל'; $('sub').textContent = 'לוח השמירות של הפלוגה';
   note(''); loadPublic();
@@ -570,6 +590,7 @@ function showTab(t){
   document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === t));
   document.querySelectorAll('[data-panel]').forEach(p => p.hidden = p.dataset.panel !== t);
   if (t === 'fair') renderFair();
+  if (t === 'cal') renderCal();
   $('editbar').hidden = !(t === 'plan' && E && E.sel);
 }
 $('tabs').onclick = e => { const b = e.target.closest('button[data-tab]'); if (b) showTab(b.dataset.tab); };
@@ -600,16 +621,34 @@ const histBefore = date => D.boards.filter(b => b.date < date);
 
 /* ---------- סידור ---------- */
 
+/* ---------- לו״ז צוותים ---------- */
+const calOf = (team, date) => ((D.calendar || []).find(x => x.team === team && x.date === date) || {}).status || '';
+const CAL_LABEL = { h: 'בית', x: 'יציאה', a: 'הגעה' };
+const arriveTime = () => (D.settings || {}).arriveTime || '14:00';
+/** ברירת מחדל ללוח חדש לפי הלו״ז: מי נמצא + שעת הגעה למי שמגיע */
+function calDefaults(date){
+  const present = new Set(), constraints = {};
+  for (const s of activeSoldiers()) {
+    const st = calOf(s.team, date);
+    if (st === 'h' || st === 'x') continue;
+    present.add(s.id);
+    if (st === 'a') constraints[s.id] = { from: arriveTime() };
+  }
+  return { present, constraints };
+}
+
 function openEditor(date){
   const b = D.boards.find(x => x.date === date);
   const src = b ? (b.draft || b) : null;
   const prev = D.boards.filter(x => x.date < date && x.status === 'published').pop();
   const startDef = S.hm((D.settings || {}).dayStart) ?? 480;
+  const useCal = !src && (D.calendar || []).length;
+  const def = useCal ? calDefaults(date) : null;
   E = {
     date,
     startMin: src ? src.startMin : startDef,
-    present: new Set(src ? src.here || src.present : prev ? (prev.here || prev.present).filter(id => activeSoldiers().some(s => s.id === id)) : activeSoldiers().map(s => s.id)),
-    constraints: JSON.parse(JSON.stringify(src ? src.constraints || {} : {})),
+    present: def ? def.present : new Set(src ? src.here || src.present : prev ? (prev.here || prev.present).filter(id => activeSoldiers().some(s => s.id === id)) : activeSoldiers().map(s => s.id)),
+    constraints: def ? def.constraints : JSON.parse(JSON.stringify(src ? src.constraints || {} : {})),
     slots: src ? JSON.parse(JSON.stringify(src.slots)) : [],
     pins: JSON.parse(JSON.stringify(src ? src.pins || [] : [])),
     open: new Set(), sel: null, dirty: false
@@ -626,6 +665,8 @@ function planStatus(){
     : '📝 טיוטה — הלוחמים עוד לא רואים';
   if (E.dirty) t += ' · ⚠️ שינויים לא שמורים';
   const y = D.boards.find(x => x.date === S.addDays(E.date, -1));
+  const cal = (D.teams || []).map(tm => ({tm, st: calOf(tm.id, E.date)})).filter(x => x.st);
+  if (cal.length) t += ' · לפי הלו״ז: ' + cal.map(x => x.tm.name + ' — ' + (x.st === 'a' ? 'מגיע ' + arriveTime() : CAL_LABEL[x.st])).join(', ');
   if (y && y.status !== 'published') t += ' · ⚠️ הלוח של אתמול עוד לא פורסם';
   else if (y && y.draft) t += ' · ⚠️ בלוח של אתמול יש שינויים שלא פורסמו — הסידור מתחשב במה שפורסם';
   $('p-status').textContent = t;
@@ -1038,16 +1079,46 @@ function renderSettings(){
   ['dayLen', 'nightLen'].forEach(k => { $('g-' + k).innerHTML = LENS.map(m => '<option value="' + m + '"' + (+o[k] === m ? ' selected' : '') + '>' + durOpt(m) + '</option>').join(''); });
   $('g-moveBuffer').innerHTML = [0, 60, 120, 180, 240].map(m => '<option value="' + m + '"' + (+o.moveBuffer === m ? ' selected' : '') + '>' + (m ? durOpt(m) : 'בלי מרווח') + '</option>').join('');
   $('g-minRest').innerHTML = [0, 120, 180, 240, 300, 360, 480].map(m => '<option value="' + m + '"' + (+o.minRest === m ? ' selected' : '') + '>' + (m ? durOpt(m) : 'בלי מינימום') + '</option>').join('');
-  ['dayStart', 'nightFrom', 'nightTo', 'hardFrom', 'hardTo', 'windowDays', 'kitchenCount', 'kitchenFrom', 'kitchenTo'].forEach(k => { $('g-' + k).value = o[k]; });
+  ['dayStart', 'nightFrom', 'nightTo', 'hardFrom', 'hardTo', 'windowDays', 'kitchenCount', 'kitchenFrom', 'kitchenTo', 'arriveTime'].forEach(k => { $('g-' + k).value = o[k]; });
   $('g-sheet').innerHTML = D.sheetUrl ? 'כל הנתונים נשמרים ב<a href="' + esc(D.sheetUrl) + '" target="_blank" rel="noopener">גיליון Google</a>.' : (DEMO ? 'מצב הדגמה: הנתונים נשמרים רק בדפדפן הזה.' : '');
 }
 $('g-save').onclick = async () => {
   const o = {};
-  ['dayStart', 'dayLen', 'nightLen', 'nightFrom', 'nightTo', 'hardFrom', 'hardTo', 'minRest', 'windowDays', 'kitchenCount', 'kitchenFrom', 'kitchenTo', 'moveBuffer'].forEach(k => { o[k] = $('g-' + k).value; });
+  ['dayStart', 'dayLen', 'nightLen', 'nightFrom', 'nightTo', 'hardFrom', 'hardTo', 'minRest', 'windowDays', 'kitchenCount', 'kitchenFrom', 'kitchenTo', 'moveBuffer', 'arriveTime'].forEach(k => { o[k] = $('g-' + k).value; });
   $('g-save').disabled = true;
   try { D.settings = await api('adminSaveSettings', CODE, o); toast('נשמר'); if (!E.slots.length) { E.startMin = S.hm(o.dayStart) ?? E.startMin; $('p-start').value = S.fmt(E.startMin); } }
   catch(e){ alert(e.message); }
   finally { $('g-save').disabled = false; }
+};
+
+/* ---------- לו״ז צוותים (מסך) ---------- */
+let CL = null;
+function renderCal(){
+  if (!CL) { CL = {}; (D.calendar || []).forEach(x => { CL[x.team + '|' + x.date] = x.status; }); }
+  const dates = Object.keys(CL).map(k => k.split('|')[1]).sort();
+  const from = D.today; // מהיום והלאה
+  const last = [dates[dates.length - 1] || D.today, S.addDays(D.today, 30)].sort().pop();
+  const days = []; for (let d = from; d <= last && days.length < 90; d = S.addDays(d, 1)) days.push(d);
+  const W = ['א','ב','ג','ד','ה','ו','ש'];
+  const head = days.map(d => { const [y, m, dd] = d.split('-').map(Number); return '<th' + (d === D.today ? ' class="today"' : '') + '>' + dd + '/' + m + '<br>' + W[new Date(Date.UTC(y, m - 1, dd)).getUTCDay()] + '</th>'; }).join('');
+  $('c-table').innerHTML = '<thead><tr><th class="tname">צוות</th>' + head + '</tr></thead><tbody>' + (D.teams || []).map(t =>
+    '<tr><td class="tname">' + esc(t.name) + '</td>' + days.map(d => { const st = CL[t.id + '|' + d] || '';
+      return '<td class="' + (st ? 'c-' + st : '') + '"><button type="button" data-t="' + esc(t.id) + '" data-d="' + d + '">' + (st ? CAL_LABEL[st] : '·') + '</button></td>'; }).join('') + '</tr>').join('') + '</tbody>';
+}
+$('c-table').addEventListener('click', e => {
+  const b = e.target.closest('button[data-t]'); if (!b) return;
+  const k = b.dataset.t + '|' + b.dataset.d, order = ['', 'h', 'x', 'a'];
+  const next = order[(order.indexOf(CL[k] || '') + 1) % order.length];
+  if (next) CL[k] = next; else delete CL[k];
+  const td = b.parentElement; td.className = next ? 'c-' + next : ''; b.textContent = next ? CAL_LABEL[next] : '·';
+  $('c-msg').textContent = 'יש שינויים שלא נשמרו';
+});
+$('c-save').onclick = async () => {
+  const list = Object.keys(CL).map(k => { const [team, date] = k.split('|'); return { team, date, status: CL[k] }; });
+  $('c-save').disabled = true;
+  try { D.calendar = await api('adminSaveCalendar', CODE, list); CL = null; renderCal(); $('c-msg').textContent = ''; toast('הלו״ז נשמר'); planStatus(); }
+  catch(e){ alert(e.message); }
+  finally { $('c-save').disabled = false; }
 };
 
 /* ---------- הוגנות ---------- */
