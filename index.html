@@ -128,6 +128,13 @@ button.nm.flagbad{border-color:var(--bad);background:var(--bad-bg);color:var(--b
 .howto{background:var(--ok-bg);color:var(--ink);border-radius:8px;padding:8px 12px;margin-bottom:14px}
 .howto summary{cursor:pointer;font-weight:700;color:var(--ok)}
 .howto ol{margin:8px 0;padding-inline-start:22px;display:flex;flex-direction:column;gap:4px}
+.kitchen{display:flex;flex-wrap:wrap;align-items:center;gap:6px;background:var(--warn-bg);color:var(--ink);border-radius:8px;padding:8px 12px;margin-bottom:8px;font-size:14px}
+@media (max-width:560px){
+  table{font-size:13px} th{padding:6px 5px;font-size:12px;white-space:normal} td{padding:5px 4px}
+  td.time{font-size:11px;padding-inline:4px} td.time .tm{display:block;line-height:1.25}
+  .nm{white-space:normal;line-height:1.25} button.nm{font-size:13px;padding:2px 5px;min-height:28px}
+  .tt{font-size:9px}
+}
 .toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 16px;border-radius:8px;z-index:9;font-size:14px}
 </style>
 </head>
@@ -323,7 +330,7 @@ button.nm.flagbad{border-color:var(--bad);background:var(--bad-bg);color:var(--b
   </div>
 </div>
 
-<script src="scheduler.js?v=5"></script>
+<script src="scheduler.js?v=6"></script>
 <script>
 'use strict';
 const API_URL = 'https://script.google.com/macros/s/AKfycbwubPBm-VSoPr5C7eoI71PT5ykh6QT4lJWXbkmWKYU97vsowKmyLThe_NbyfuS-zILXfg/exec';
@@ -406,24 +413,29 @@ const Demo = (() => {
 /** טבלה: שורה לכל שעת התחלה, עמודה לכל עמדה */
 function boardTable(board, posts, nameOf, opts){
   opts = opts || {};
-  const slots = board.slots || [];
-  if (!slots.length) return '<div class="empty-state">אין משבצות בלוח.</div>';
+  const all = board.slots || [];
+  if (!all.length) return '<div class="empty-state">אין משבצות בלוח.</div>';
+  const nm = (id, i, k) => opts.render ? opts.render(id, i, k) :
+    '<span class="nm' + (!id ? ' empty' : '') + (id && id === opts.me ? ' me' : '') + '">' + (id ? esc(nameOf(id)) : 'ריק') + '</span>';
+  // תורן מטבח: שורה נפרדת מעל הטבלה (חוסך עמודה בטלפון)
+  let h = all.map((s, i) => ({s, i})).filter(x => x.s.post === S.KITCHEN).map(({s, i}) =>
+    '<div class="kitchen">🍳 <b>תורן מטבח</b> ' + TR(s.s, s.e) + ' ' + (s.names.length ? s.names : ['']).map((id, k) => nm(id, i, k)).join('') + '</div>').join('');
+  const slots = all.map((s, i) => Object.assign({}, s, {_i: i})).filter(s => s.post !== S.KITCHEN);
   const usedPosts = posts.filter(p => slots.some(s => s.post === p.id));
   slots.forEach(s => { if (!usedPosts.some(p => p.id === s.post)) usedPosts.push({id: s.post, name: s.post}); });
   const starts = [...new Set(slots.map(s => s.s))].sort((a,b) => a-b);
   const set = S.cfg(opts.settings);
-  let h = '<div class="tablebox"><table><thead><tr><th>שעה</th>' + usedPosts.map(p => '<th>' + esc(p.name) + '</th>').join('') + '</tr></thead><tbody>';
+  h += '<div class="tablebox"><table><thead><tr><th>שעה</th>' + usedPosts.map(p => '<th>' + esc(p.name) + '</th>').join('') + '</tr></thead><tbody>';
   for (const st of starts) {
-    const row = slots.map((s,i) => ({s, i})).filter(x => x.s.s === st);
-    const end = Math.min(...row.map(x => x.s.e)); // תורן מטבח (משבצת ארוכה) מציג את השעות שלו בתא
+    const row = slots.map(s => ({s, i: s._i})).filter(x => x.s.s === st);
+    const end = Math.min(...row.map(x => x.s.e));
     const night = S.overlapDaily(st, end, set.nightFrom, set.nightTo) > 0;
     h += '<tr' + (night ? ' class="night"' : '') + '><td class="time">' + TR(st, end) + '</td>';
     for (const p of usedPosts) {
       const cell = row.filter(x => x.s.post === p.id);
       h += '<td>' + cell.map(({s, i}) => {
         const t = s.e !== end ? '<span class="cell-time">' + TR(s.s, s.e) + '</span>' : '';
-        return t + (s.names.length ? s.names : ['']).map((id, k) => opts.render ? opts.render(id, i, k) :
-          '<span class="nm' + (!id ? ' empty' : '') + (id && id === opts.me ? ' me' : '') + '">' + (id ? esc(nameOf(id)) : 'ריק') + '</span>').join('');
+        return t + (s.names.length ? s.names : ['']).map((id, k) => nm(id, i, k)).join('');
       }).join('') + '</td>';
     }
     h += '</tr>';
