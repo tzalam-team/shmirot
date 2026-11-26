@@ -148,7 +148,7 @@
     const c = cfg(settings);
     const target = dayIndex(date);
     const H = {};
-    const get = id => H[id] || (H[id] = { hours: 0, hard: 0, days: 0, shifts: 0, kitchen: 0, hourW: new Float32Array(24), postW: {}, lastEnd: -Infinity });
+    const get = id => H[id] || (H[id] = { hours: 0, hard: 0, days: 0, shifts: 0, kitchen: 0, prevNight: false, hourW: new Float32Array(24), postW: {}, lastEnd: -Infinity });
     for (const b of boards || []) {
       if (!b || b.status !== 'published' || !b.date) continue;
       const di = dayIndex(b.date);
@@ -161,6 +161,7 @@
           const h = get(id);
           h.lastEnd = Math.max(h.lastEnd, base + sl.e);
           if (sl.post === KITCHEN) h.kitchen++; // תורנויות נספרות על כל התקופה, לפי תור
+          else if (ago === 1 && overlapDaily(base + sl.s, base + sl.e, c.nightFrom, c.nightTo) > 0) h.prevNight = true; // שמר בלילה של אתמול
         }
       }
       if (ago > c.windowDays) continue;
@@ -217,7 +218,7 @@
     const present = (input.present || []).slice();
     const cons = input.constraints || {};
     const hist = summarizeHistory(input.history, input.date, input.settings);
-    const H = id => hist[id] || { hours: 0, hard: 0, days: 0, shifts: 0, kitchen: 0, hourW: new Float32Array(24), postW: {}, lastEnd: -Infinity };
+    const H = id => hist[id] || { hours: 0, hard: 0, days: 0, shifts: 0, kitchen: 0, prevNight: false, hourW: new Float32Array(24), postW: {}, lastEnd: -Infinity };
     const template = buildSlots(input.posts, input.settings, start);
     const tries = input.tries || 300;
     const rand = rng(input.seed || Date.now());
@@ -226,6 +227,7 @@
     template.forEach((sl, i) => {
       sl.i = i;
       sl.hardMin = overlapDaily(sl.s, sl.e, c.hardFrom, c.hardTo);
+      sl.nightMin = sl.post === KITCHEN ? 0 : overlapDaily(sl.s, sl.e, c.nightFrom, c.nightTo);
       sl.hourKeys = [];
       for (let m = sl.s; m < sl.e; m += 60) sl.hourKeys.push(Math.floor((m % DAY) / 60));
     });
@@ -275,6 +277,8 @@
             const rest = t.s - Math.max(s.lastEnd, ...s.busy.filter(([, b]) => b <= t.s).map(([, b]) => b));
             if (rest < c.minRest) cost += 1000 + (c.minRest - rest);
             else cost -= Math.min(rest, 12 * 60) / 600; // עדיפות קלה למי שנח יותר
+            // 1ב. לא שני לילות ברצף
+            if (t.nightMin && h.prevNight) cost += 600;
             // 2. סך שעות (ממוצע ליום נוכחות, כולל היום)
             cost += 3 * (h.hours + s.hours + dur) / days;
             // 3. שעות קשות
@@ -297,6 +301,7 @@
           s.hard += t.hardMin / 60;
           s.posts[t.post] = (s.posts[t.post] || 0) + 1;
           if (pickCost >= 1000) penalty += pickCost;
+          if (t.nightMin && H(pick).prevNight) penalty += 600;
         }
       }
       // ציון כולל: פיזור שעות ושעות קשות בין הלוחמים + חזרות
@@ -342,6 +347,8 @@
         if (!id) continue;
         (per[id] = per[id] || []).push(i);
         if (!present.has(id)) out.push({ level: 'warn', text: 'לא מסומן כנוכח', slot: i, ids: [id] });
+        if (sl.post !== KITCHEN && hist[id] && hist[id].prevNight && overlapDaily(sl.s, sl.e, c.nightFrom, c.nightTo) > 0)
+          out.push({ level: 'warn', text: 'שמר גם בלילה הקודם', slot: i, ids: [id] });
         if (!allowed(cons[id], sl, c, start)) out.push({ level: 'warn', text: cons[id] && cons[id].dayOnly ? 'מסומן "רק יום"' : 'מחוץ לשעות שהוא זמין', slot: i, ids: [id] });
       }
     });

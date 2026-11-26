@@ -25,7 +25,8 @@ ok(at(1440, 'p3').need === 1, 'חמ״ל בלילה — שומר אחד');
 console.log('הדמיה של 14 ימים, נוכחות משתנה');
 let seed = 11; const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
 const boards = []; let date = '2026-11-29'; let worst = 0, sameNight = 0, overlaps = 0, empties = 0;
-const kCount = {}; let kNightBefore = 0, kGuardSameDay = 0;
+const kCount = {}; let kNightBefore = 0, kGuardSameDay = 0, twoNights = 0;
+const nightIds = sl => new Set(sl.filter(s => s.post !== S.KITCHEN && S.overlapDaily(s.s, s.e, 22 * 60, 6 * 60) > 0).flatMap(s => s.names));
 for (let d = 0; d < 14; d++) {
   const present = soldiers.filter(() => rnd() > 0.25);
   const constraints = { [present[0]]: { dayOnly: true }, [present[1]]: { from: '14:00' } };
@@ -37,6 +38,8 @@ for (let d = 0; d < 14; d++) {
   if (y) for (const sl of res.slots) if (sl.s >= 22 * 60) for (const id of sl.names) if (y.slots.some(q => q.s === sl.s && q.names.includes(id))) sameNight++;
   // אילוצים נשמרו
   ok(!res.slots.some(s => s.names.includes(present[0]) && S.overlapDaily(s.s, s.e, 22 * 60, 6 * 60) > 0), date + ': "רק יום" לא שומר בלילה');
+  // שני לילות ברצף
+  if (y) { const yn = nightIds(y.slots); for (const id of nightIds(res.slots)) if (yn.has(id)) twoNights++; }
   // תורן מטבח
   const ks = res.slots.find(s => s.post === S.KITCHEN);
   for (const id of ks.names) {
@@ -48,6 +51,7 @@ for (let d = 0; d < 14; d++) {
   date = S.addDays(date, 1);
 }
 ok(empties === 0, 'אין משבצות ריקות');
+ok(twoNights === 0, 'אף אחד לא שומר שני לילות ברצף (' + twoNights + ')');
 ok(Object.values(kCount).every(n => n === 1), 'תורנות מטבח בתור: אף אחד לא קיבל פעמיים (' + Object.keys(kCount).length + ' תורנים שונים ב-14 ימים)');
 ok(kGuardSameDay === 0, 'תורן מטבח לא שומר בשעות התורנות');
 ok(kNightBefore === 0, 'תורן מטבח לא שמר בלילה שלפני');
