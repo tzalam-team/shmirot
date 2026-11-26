@@ -223,7 +223,8 @@
   /**
    * בונה לוח הוגן.
    * input: { date, present:[id], constraints:{id:{dayOnly,from,to}}, posts, settings, history:boards, seed, tries,
- *          pins:[{post, s, id}] — שיבוץ מראש }
+ *          pins:[{post, s, id}] — שיבוץ מראש,
+ *          reserve:[id] — "רק כשחסר": מקבלים משמרת רק כשאין מישהו אחר שנח מספיק }
    * מחזיר: { slots, warnings, score }
    */
   function schedule(input) {
@@ -237,6 +238,7 @@
     const template = buildSlots(input.posts, input.settings, start);
     const tries = input.tries || 300;
     const rand = rng(input.seed || Date.now());
+    const reserve = new Set(input.reserve || []);
 
     // סדר המשבצות: לפי זמן, ובתוך אותו זמן קודם הקשות (לילה) כדי שיקבלו את הבחירה הטובה
     template.forEach((sl, i) => {
@@ -297,7 +299,7 @@
               // תורן מטבח: לפי תור (מי שעשה הכי מעט), ולא מי ששמר בלילה שלפני
               const lastK = Math.max(s.lastEnd, ...s.busy.filter(([, b]) => b <= t.s).map(([, b]) => b));
               if (t.s - lastK < kitchenRest(t.s, c) || t.s < s.freeAt) cost += 1000;
-              cost += 10 * h.kitchen + 2 * h.kitchen / days + noise * 2 * rand();
+              cost += 10 * h.kitchen + 2 * h.kitchen / days + noise * 2 * rand() + (reserve.has(id) ? 500 : 0);
               if (cost < pickCost) { pickCost = cost; pick = id; }
               continue;
             }
@@ -318,6 +320,7 @@
             // 4. החלפת עמדות
             cost += 0.6 * ((h.postW[t.post] || 0) + 2 * (s.posts[t.post] || 0));
             cost += noise * 2 * rand();
+            if (reserve.has(id)) cost += 500; // רק כשחסר
             if (cost < pickCost) { pickCost = cost; pick = id; }
           }
           if (pick == null) { penalty += 10000; sl.names.push(''); continue; }
@@ -331,12 +334,14 @@
           s.posts[t.post] = (s.posts[t.post] || 0) + 1;
           if (pickCost >= 1000) penalty += pickCost;
           if (t.nightMin && H(pick).prevNight) penalty += 600;
+          if (reserve.has(pick)) penalty += 300;
         }
       }
       // ציון כולל: פיזור שעות ושעות קשות בין הלוחמים + חזרות
       const rates = [], hards = [];
       let reps = 0;
       for (const id of present) {
+        if (reserve.has(id)) continue; // לא נכנסים לחישוב הפיזור
         const h = H(id), s = st[id], days = h.days + 1;
         rates.push((h.hours + s.hours) / days);
         hards.push((h.hard + s.hard) / days);

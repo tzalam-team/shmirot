@@ -114,6 +114,19 @@ console.log('הגעה ועזיבה (מרווח שעתיים)');
   }
 }
 
+console.log('צוות "רק כשחסר" (מפל״ג)');
+{
+  const posts2 = [posts[0], posts[1], { id: 'p3', name: 'חמ״ל', guards: 1, shiftLen: 480, restAfter: 960 }];
+  const main = Array.from({ length: 26 }, (_, i) => 'q' + i), res = Array.from({ length: 8 }, (_, i) => 'r' + i);
+  const r1 = S.schedule({ date, present: main.concat(res), reserve: res, posts: posts2, settings, history: [], seed: 4, tries: 100 });
+  const used1 = r1.slots.filter(x => x.names.some(id => res.includes(id))).length;
+  ok(used1 === 0, 'כשיש מספיק לוחמים — מפל״ג לא שומרים (' + used1 + ')');
+  const few = main.slice(0, 12);
+  const r2 = S.schedule({ date, present: few.concat(res), reserve: res, posts: posts2, settings, history: [], seed: 4, tries: 100 });
+  const used2 = r2.slots.filter(x => x.names.some(id => res.includes(id))).length;
+  ok(used2 > 0 && r2.warnings.filter(w => w.text === 'משבצת ריקה').length === 0, 'כשחסרים אנשים — מפל״ג משלימים (' + used2 + ' משבצות)');
+}
+
 console.log('זיהוי שמות מרשימה מודבקת');
 const people = [
   { id: 'a', name: 'גבעוני' }, { id: 'b', name: 'גבעוני משה' }, { id: 'c', name: 'לוי דן' },

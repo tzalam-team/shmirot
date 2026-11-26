@@ -284,7 +284,7 @@ table.cal th.today{outline:2px solid var(--olive)}
     <!-- לוחמים -->
     <div class="card" data-panel="soldiers" hidden>
       <h2>צוותים</h2>
-      <p class="muted">"רק יום" = כל הצוות לא שומר בלילה. "לא שומרים" = הצוות לא נכנס לסידור בכלל.</p>
+      <p class="muted">"רק כשחסר" = הצוות משלים רק כשאין מספיק לוחמים נחים (למשל מפל״ג). "רק יום" = כל הצוות לא שומר בלילה. "לא שומרים" = הצוות לא נכנס לסידור בכלל.</p>
       <div class="grid-list" id="t-list"></div>
       <div class="actions" style="margin:8px 0 20px">
         <button type="button" id="t-add">+ צוות</button>
@@ -367,7 +367,7 @@ table.cal th.today{outline:2px solid var(--olive)}
   </div>
 </div>
 
-<script src="scheduler.js?v=10"></script>
+<script src="scheduler.js?v=11"></script>
 <script>
 'use strict';
 const API_URL = 'https://script.google.com/macros/s/AKfycbwubPBm-VSoPr5C7eoI71PT5ykh6QT4lJWXbkmWKYU97vsowKmyLThe_NbyfuS-zILXfg/exec';
@@ -811,7 +811,8 @@ $('p-gen').onclick = () => {
   setTimeout(() => {
     const res = S.schedule({
       date: E.date, startMin: E.startMin, present: guarding(), constraints: effCons(),
-      posts: activePosts(), settings: D.settings, history: histBefore(E.date), tries: 400, pins: E.pins
+      posts: activePosts(), settings: D.settings, history: histBefore(E.date), tries: 400, pins: E.pins,
+      reserve: guarding().filter(id => ruleOf(id) === 'רק כשחסר')
     });
     E.slots = res.slots; E.sel = null; E.dirty = true;
     $('p-gen').disabled = false; $('p-gen').textContent = '🔀 סדר מחדש';
@@ -902,7 +903,7 @@ function renderEditbar(){
       ...E.slots.filter((o, j) => j !== E.sel.i && o.names.includes(s.id) && o.e <= sl.s).map(o => o.e + (+o.rest || 0)));
     const rest = sl.s - lastEnd;
     const tag = busy ? ' (שומר בזמן הזה)' : !S.allowed(cons[s.id], sl, set, E.startMin) ? ' (אילוץ / הגעה / עזיבה)' : sl.s < freeAt ? ' (מנוחה אחרי חמ״ל)' : rest < (sl.post === S.KITCHEN ? S.kitchenRest(sl.s, set) : set.minRest) ? (sl.post === S.KITCHEN ? ' (שמר בלילה שלפני)' : ' (מנוחה ' + S.fmtDur(rest) + ')') : '';
-    return {s, tag, bad: !!tag};
+    return {s, tag: tag || (ruleOf(s.id) === 'רק כשחסר' ? ' (רק כשחסר)' : ''), bad: !!tag};
   }).sort((a, b) => a.bad - b.bad);
   $('eb-sel').innerHTML = '<option value="">החלף ב…</option>' + opts.map(o => '<option value="' + esc(o.s.id) + '">' + (o.bad ? '' : '✓ ') + esc(o.s.name) + ' · ' + esc(teamShort(teamById(o.s.team))) + esc(o.tag) + '</option>').join('') +
     (cur ? '<option value="__empty">— השאר ריק —</option>' : '');
@@ -960,7 +961,7 @@ $('p-delete').onclick = async () => {
 /* ---------- לוחמים ---------- */
 
 let SL = [], TL = [];
-const RULES = ['רגיל', 'רק יום', 'לא שומרים'];
+const RULES = ['רגיל', 'רק כשחסר', 'רק יום', 'לא שומרים'];
 function renderSoldiers(){
   SL = D.soldiers.map(s => Object.assign({}, s));
   TL = (D.teams || []).map(t => Object.assign({}, t));
