@@ -78,6 +78,42 @@ console.log('שיבוץ מראש');
   }
 }
 
+console.log('חמ״ל 8 שעות + 16 מנוחה, כ-30 לוחמים');
+{
+  const posts2 = [posts[0], posts[1], { id: 'p3', name: 'חמ״ל', guards: 1, shiftLen: 480, restAfter: 960 }];
+  const sl2 = S.buildSlots(posts2, settings, 480).filter(x => x.post === 'p3');
+  ok(sl2.length === 3 && sl2.map(x => S.fmt(x.s)).join() === '08:00,16:00,00:00', 'חמ״ל: 3 משמרות של 8 שעות (08, 16, 00)');
+  const pool = Array.from({ length: 32 }, (_, i) => 'm' + i);
+  let sd = 9; const rr = () => (sd = (sd * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const bs = []; let dt = '2026-11-29', restBad = 0, empt = 0, shortRest = 0;
+  for (let d = 0; d < 10; d++) {
+    const present = pool.filter(() => rr() > 0.1);
+    const r = S.schedule({ date: dt, present, posts: posts2, settings, history: bs, seed: d + 1, tries: 120 });
+    empt += r.warnings.filter(w => w.text === 'משבצת ריקה').length;
+    shortRest += r.warnings.filter(w => w.text.startsWith('מנוחה') || w.text.startsWith('צריך מנוחה')).length;
+    // אחרי חמ״ל: אין שמירה ב-16 השעות שאחרי (כולל מעבר ליום הבא)
+    const all = bs.slice(-1).flatMap(b => b.slots.map(x => Object.assign({}, x, { s: x.s - 1440, e: x.e - 1440 }))).concat(r.slots);
+    for (const h of all.filter(x => x.post === 'p3')) for (const id of h.names)
+      if (r.slots.some(x => x !== h && x.names.includes(id) && x.s >= h.e && x.s < h.e + 960)) restBad++;
+    bs.push({ date: dt, status: 'published', present, slots: r.slots }); dt = S.addDays(dt, 1);
+  }
+  ok(empt === 0, 'אין משבצות ריקות (כ-29 לוחמים בכל יום)');
+  ok(restBad === 0, 'מי שעשה חמ״ל לא שומר ב-16 השעות שאחרי');
+  ok(shortRest === 0, 'אין אזהרות מנוחה');
+}
+
+console.log('הגעה ועזיבה (מרווח שעתיים)');
+{
+  const present = soldiers.slice(0, 30);
+  const constraints = { s1: { to: '16:00' }, s2: { from: '14:00' } };
+  for (let seed = 1; seed <= 3; seed++) {
+    const r = S.schedule({ date, present, constraints, posts, settings, history: [], seed, tries: 60 });
+    const m1 = r.slots.filter(x => x.names.includes('s1')), m2 = r.slots.filter(x => x.names.includes('s2'));
+    ok(m1.every(x => x.e <= 14 * 60), 'סידור ' + seed + ': עוזב ב-16:00 → יורד עד 14:00 לכל היותר');
+    ok(m2.every(x => x.s >= 16 * 60), 'סידור ' + seed + ': מגיע ב-14:00 → עולה רק מ-16:00');
+  }
+}
+
 console.log('זיהוי שמות מרשימה מודבקת');
 const people = [
   { id: 'a', name: 'גבעוני' }, { id: 'b', name: 'גבעוני משה' }, { id: 'c', name: 'לוי דן' },

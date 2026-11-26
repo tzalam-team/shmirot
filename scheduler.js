@@ -20,6 +20,7 @@
     minRest: 240,        // מנוחה מינימלית בין שמירות (דקות)
     kitchenCount: 1,     // כמה תורני מטבח ביום (0 = בלי)
     kitchenFrom: '08:00', kitchenTo: '20:00',
+    moveBuffer: 120,     // מגיע: עולה רק X דקות אחרי ההגעה. עוזב: יורד לפחות X דקות לפני
     windowDays: 14       // כמה ימים אחורה נחשבים להוגנות
   };
 
@@ -66,7 +67,8 @@
       minRest: Math.max(0, +o.minRest || 0),
       windowDays: Math.max(1, +o.windowDays || 14),
       kitchenCount: Math.max(0, Math.floor(o.kitchenCount === '' ? 0 : +o.kitchenCount || 0)),
-      kitchenFrom: hm(o.kitchenFrom) ?? 480, kitchenTo: hm(o.kitchenTo) ?? 1200
+      kitchenFrom: hm(o.kitchenFrom) ?? 480, kitchenTo: hm(o.kitchenTo) ?? 1200,
+      moveBuffer: Math.max(0, o.moveBuffer === '' ? 0 : +o.moveBuffer || 0)
     };
   }
 
@@ -107,8 +109,14 @@
     }
     const slots = [];
     const active = (posts || []).filter(p => p.active !== false && (+p.guards || 0) > 0);
+    // עמדה עם אורך משמרת משלה (למשל חמ״ל 8 שעות): לוח זמנים נפרד, בלי חיתוך יום/לילה
+    const own = p => (+p.shiftLen || 0) >= 15;
+    const ownTimes = p => { const out = []; for (let x = start; x < end; x += +p.shiftLen) out.push([x, Math.min(x + +p.shiftLen, end)]); return out; };
+    for (const p of active.filter(own)) for (const [s, e] of ownTimes(p)) {
+      slots.push({ s, e, post: p.id, need: Math.max(1, Math.floor(+p.guards)), names: [], rest: (+p.restAfter || 0) || undefined });
+    }
     for (const [s, e] of times) {
-      for (const p of active) {
+      for (const p of active.filter(p => !own(p))) {
         const pf = hm(p.from), pt = hm(p.to);
         let ss = s, ee = e;
         if (pf != null && pt != null && pf !== pt) {
@@ -125,9 +133,10 @@
         // מספר שומרים: בלילה אפשר מספר אחר (ריק = כמו ביום)
         const ng = +p.nightGuards;
         const need = inNight(ss) && ng > 0 ? ng : +p.guards;
-        slots.push({ s: ss, e: ee, post: p.id, need: Math.max(1, Math.floor(need)), names: [] });
+        slots.push({ s: ss, e: ee, post: p.id, need: Math.max(1, Math.floor(need)), names: [], rest: (+p.restAfter || 0) || undefined });
       }
     }
+    slots.sort((a, b) => a.s - b.s); // לפי זמן
     // תורן מטבח: משבצת אחת ליום, ראשונה ברשימה
     if (c.kitchenCount > 0) {
       const ks = c.kitchenFrom < start ? c.kitchenFrom + DAY : c.kitchenFrom;
@@ -148,7 +157,7 @@
     const c = cfg(settings);
     const target = dayIndex(date);
     const H = {};
-    const get = id => H[id] || (H[id] = { hours: 0, hard: 0, days: 0, shifts: 0, kitchen: 0, prevNight: false, hourW: new Float32Array(24), postW: {}, lastEnd: -Infinity });
+    const get = id => H[id] || (H[id] = { hours: 0, hard: 0, days: 0, shifts: 0, kitchen: 0, prevNight: false, hourW: new Float32Array(24), postW: {}, lastEnd: -Infinity, freeAt: -Infinity });
     for (const b of boards || []) {
       if (!b || !b.date) continue;
       const di = dayIndex(b.date);
@@ -162,6 +171,7 @@
           if (!id) continue;
           const h = get(id);
           h.lastEnd = Math.max(h.lastEnd, base + sl.e);
+          h.freeAt = Math.max(h.freeAt, base + sl.e + (+sl.rest || 0)); // מנוחה ארוכה אחרי עמדה מיוחדת (חמ״ל)
           if (sl.post === KITCHEN) { if (published) h.kitchen++; } // תורנויות נספרות על כל התקופה, לפי תור
           else if (ago === 1 && overlapDaily(base + sl.s, base + sl.e, c.nightFrom, c.nightTo) > 0) h.prevNight = true; // שמר בלילה של אתמול
         }
@@ -195,9 +205,10 @@
     if (con.dayOnly && overlapDaily(sl.s, sl.e, c.nightFrom, c.nightTo) > 0) return false;
     // "זמין מ/עד" בתוך ה-24 שעות של הלוח (שעה לפני תחילת הלוח = למחרת)
     const rel = x => { x = hm(x); if (x == null) return null; return x < start ? x + DAY : x; };
-    const f = rel(con.from), t = rel(con.to);
-    if (f != null && sl.s < f) return false;
-    if (t != null && sl.e > (t <= (f ?? start) ? t + DAY : t)) return false;
+    // from = שעת הגעה, to = שעת עזיבה. עולה רק אחרי מרווח מההגעה, ויורד לפחות מרווח לפני העזיבה
+    const f = rel(con.from), t = rel(con.to), buf = c.moveBuffer || 0;
+    if (f != null && sl.s < f + buf) return false;
+    if (t != null && sl.e > (t <= (f ?? start) ? t + DAY : t) - buf) return false;
     return true;
   }
 
@@ -221,7 +232,7 @@
     const present = (input.present || []).slice();
     const cons = input.constraints || {};
     const hist = summarizeHistory(input.history, input.date, input.settings);
-    const H = id => hist[id] || { hours: 0, hard: 0, days: 0, shifts: 0, kitchen: 0, prevNight: false, hourW: new Float32Array(24), postW: {}, lastEnd: -Infinity };
+    const H = id => hist[id] || { hours: 0, hard: 0, days: 0, shifts: 0, kitchen: 0, prevNight: false, hourW: new Float32Array(24), postW: {}, lastEnd: -Infinity, freeAt: -Infinity };
     const template = buildSlots(input.posts, input.settings, start);
     const tries = input.tries || 300;
     const rand = rng(input.seed || Date.now());
@@ -251,7 +262,7 @@
       const st = {};
       for (const id of present) {
         const h = H(id);
-        st[id] = { hours: 0, hard: 0, busy: [], lastEnd: h.lastEnd - base, sameHour: 0, posts: {} };
+        st[id] = { hours: 0, hard: 0, busy: [], lastEnd: h.lastEnd - base, freeAt: h.freeAt - base, sameHour: 0, posts: {} };
       }
       const slots = template.map(t => ({ s: t.s, e: t.e, post: t.post, need: t.need, names: [] }));
       let penalty = 0;
@@ -261,9 +272,10 @@
         if (j < 0 || !p.id) continue;
         const t = template[j], sl = slots[j];
         if (sl.names.includes(p.id) || sl.names.length >= t.need) continue;
-        const s = st[p.id] || (st[p.id] = { hours: 0, hard: 0, busy: [], lastEnd: H(p.id).lastEnd - base, posts: {} });
+        const s = st[p.id] || (st[p.id] = { hours: 0, hard: 0, busy: [], lastEnd: H(p.id).lastEnd - base, freeAt: H(p.id).freeAt - base, posts: {} });
         sl.names.push(p.id);
         s.busy.push([t.s, t.e]);
+        s.freeAt = Math.max(s.freeAt, t.e + (+t.rest || 0));
         if (t.post === KITCHEN) s.hours += 3;
         else { s.hours += (t.e - t.s) / 60; s.hard += t.hardMin / 60; s.posts[t.post] = (s.posts[t.post] || 0) + 1; }
       }
@@ -283,14 +295,14 @@
             if (t.post === KITCHEN) {
               // תורן מטבח: לפי תור (מי שעשה הכי מעט), ולא מי ששמר בלילה שלפני
               const lastK = Math.max(s.lastEnd, ...s.busy.filter(([, b]) => b <= t.s).map(([, b]) => b));
-              if (t.s - lastK < kitchenRest(t.s, c)) cost += 1000;
+              if (t.s - lastK < kitchenRest(t.s, c) || t.s < s.freeAt) cost += 1000;
               cost += 10 * h.kitchen + 2 * h.kitchen / days + noise * 2 * rand();
               if (cost < pickCost) { pickCost = cost; pick = id; }
               continue;
             }
             // 1. מנוחה
             const rest = t.s - Math.max(s.lastEnd, ...s.busy.filter(([, b]) => b <= t.s).map(([, b]) => b));
-            if (rest < c.minRest) cost += 1000 + (c.minRest - rest);
+            if (rest < c.minRest || t.s < s.freeAt) cost += 1000 + Math.max(c.minRest - rest, s.freeAt - t.s);
             else cost -= Math.min(rest, 12 * 60) / 600; // עדיפות קלה למי שנח יותר
             // 1ב. לא שני לילות ברצף
             if (t.nightMin && h.prevNight) cost += 600;
@@ -311,6 +323,7 @@
           const s = st[pick];
           sl.names.push(pick);
           s.busy.push([t.s, t.e]);
+          s.freeAt = Math.max(s.freeAt, t.e + (+t.rest || 0));
           if (t.post === KITCHEN) { s.hours += 3; if (pickCost >= 1000) penalty += pickCost; continue; } // יום תורנות = פחות שמירות
           s.hours += (t.e - t.s) / 60;
           s.hard += t.hardMin / 60;
@@ -370,12 +383,14 @@
     for (const id in per) {
       const list = per[id].map(i => input.slots[i]).map((sl, j) => ({ sl, i: per[id][j] })).sort((a, b) => a.sl.s - b.sl.s);
       const h = hist[id];
-      let prevEnd = h ? h.lastEnd - base : -Infinity;
+      let prevEnd = h ? h.lastEnd - base : -Infinity, freeAt = h ? h.freeAt - base : -Infinity;
       for (const { sl, i } of list) {
-        if (sl.s < prevEnd) out.push({ level: 'bad', text: sl.post === KITCHEN ? 'שומר בזמן התורנות' : 'שומר בשתי עמדות באותו זמן', slot: i, ids: [id] });
+        if (sl.s >= prevEnd && sl.s < freeAt) out.push({ level: 'warn', text: 'צריך מנוחה ארוכה אחרי חמ״ל (פנוי מ-' + fmt(freeAt) + ')', slot: i, ids: [id] });
+        else if (sl.s < prevEnd) out.push({ level: 'bad', text: sl.post === KITCHEN ? 'שומר בזמן התורנות' : 'שומר בשתי עמדות באותו זמן', slot: i, ids: [id] });
         else if (sl.post === KITCHEN && sl.s - prevEnd < kitchenRest(sl.s, c)) out.push({ level: 'warn', text: 'שמר בלילה שלפני התורנות', slot: i, ids: [id] });
         else if (sl.s - prevEnd < c.minRest) out.push({ level: 'warn', text: 'מנוחה של ' + fmtDur(sl.s - prevEnd) + ' בלבד', slot: i, ids: [id] });
         prevEnd = Math.max(prevEnd, sl.e);
+        freeAt = Math.max(freeAt, sl.e + (+sl.rest || 0));
       }
     }
     return out;

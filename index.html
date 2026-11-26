@@ -107,8 +107,9 @@ button.nm.flagbad{border-color:var(--bad);background:var(--bad-bg);color:var(--b
 
 .grid-list{display:flex;flex-direction:column;gap:6px}
 .lrow{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center}
-.prow{display:grid;grid-template-columns:minmax(120px,2fr) 80px 80px 120px 120px auto auto;gap:8px;align-items:end;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px}
+.prow{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;align-items:end;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px}
 @media (max-width:640px){.prow{grid-template-columns:1fr 1fr}.prow label:first-child{grid-column:1/-1}}
+.prow label:first-child{grid-column:1/-1}
 .sgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
 .bar{height:8px;background:var(--panel);border-radius:2px;overflow:hidden;min-width:60px}
 .bar i{display:block;height:100%;background:var(--olive)}
@@ -221,7 +222,7 @@ button.nm.flagbad{border-color:var(--bad);background:var(--bad-bg);color:var(--b
         <button type="button" class="small" id="p-none">נקה הכל</button>
         <button type="button" class="small" id="p-prev">כמו בלוח הקודם</button>
         <button type="button" class="small" id="p-paste-open">📋 הדבק רשימה</button>
-        <span class="muted">⚙ ליד שם = אילוצים (רק יום / שעות זמינות)</span>
+        <span class="muted">⚙ ליד שם = רק יום / מגיע בשעה / עוזב בשעה</span>
       </div>
       <div class="pastebox" id="p-paste" hidden>
         <label>הדבק כאן רשימת שמות (למשל הודעה מוואטסאפ). סדר השמות וסימנים לא משנים.
@@ -295,7 +296,7 @@ button.nm.flagbad{border-color:var(--bad);background:var(--bad-bg);color:var(--b
     <!-- עמדות -->
     <div class="card" data-panel="posts" hidden>
       <h2>עמדות</h2>
-      <p class="muted">לכל עמדה: כמה שומרים ביום ובלילה (ריק בלילה = כמו ביום), ומתי היא פעילה (ריק = כל היממה).</p>
+      <p class="muted">לכל עמדה: כמה שומרים ביום ובלילה (ריק בלילה = כמו ביום), ומתי היא פעילה (ריק = כל היממה). "משמרת" ו"מנוחה אחרי" — לעמדה עם משמרות ארוכות, למשל חמ״ל: 8 שעות משמרת ו-16 מנוחה (ריק = כמו בהגדרות).</p>
       <div class="grid-list" id="o-list"></div>
       <div class="actions" style="margin-top:10px">
         <button type="button" id="o-add">+ עמדה</button>
@@ -329,6 +330,7 @@ button.nm.flagbad{border-color:var(--bad);background:var(--bad-bg);color:var(--b
         <label>תורני מטבח ביום (0 = בלי)<input type="number" id="g-kitchenCount" min="0" max="5"></label>
         <label>תורנות מטבח מ<input type="time" id="g-kitchenFrom" step="900"></label>
         <label>תורנות מטבח עד<input type="time" id="g-kitchenTo" step="900"></label>
+        <label>מרווח הגעה / עזיבה<select id="g-moveBuffer"></select></label>
       </div>
       <p class="muted">"שעות קשות" הן השעות שמתחלקות בהכי הרבה הקפדה, כדי שלא אותו אחד יקבל תמיד 02:00. אף אחד לא שומר שני לילות ברצף. תורן מטבח נבחר לפי תור, לא שומר בזמן התורנות ולא שומר בלילה שלפני.</p>
       <div class="actions"><button type="button" class="primary" id="g-save">שמור</button></div>
@@ -346,7 +348,7 @@ button.nm.flagbad{border-color:var(--bad);background:var(--bad-bg);color:var(--b
   </div>
 </div>
 
-<script src="scheduler.js?v=8"></script>
+<script src="scheduler.js?v=9"></script>
 <script>
 'use strict';
 const API_URL = 'https://script.google.com/macros/s/AKfycbwubPBm-VSoPr5C7eoI71PT5ykh6QT4lJWXbkmWKYU97vsowKmyLThe_NbyfuS-zILXfg/exec';
@@ -398,7 +400,7 @@ const Demo = (() => {
       const names = ['אורי כהן','נועם לוי','איתי מזרחי','יונתן פרץ','עומר ביטון','דניאל אברהם','אלון פרידמן','רועי שפירא','עידו גולן','מתן אזולאי','יואב חדד','אריאל דהן','שחר בן דוד','תומר קליין','גיא רוזן','ניר אוחיון'];
       x = { teams: ['צוות א׳','צוות ב׳','צוות ג׳','צוות ד׳','מפל״ג','חפ״ק'].map((n,i)=>({id:'t'+(i+1),name:n,rule:'רגיל'})),
             soldiers: names.map((n,i)=>({id:'d'+i,name:n,active:true,team:'t'+(i<14?(i%4)+1:i===14?5:6)})),
-            posts: [{id:'o1',name:'ש.ג',guards:1,nightGuards:2,from:'',to:'',active:true},{id:'o2',name:'עמדה צהובה',guards:1,nightGuards:2,from:'',to:'',active:true},{id:'o3',name:'חמ״ל',guards:1,from:'',to:'',active:true}],
+            posts: [{id:'o1',name:'ש.ג',guards:1,nightGuards:2,from:'',to:'',active:true},{id:'o2',name:'עמדה צהובה',guards:1,nightGuards:2,from:'',to:'',active:true},{id:'o3',name:'חמ״ל',guards:1,shiftLen:480,restAfter:960,from:'',to:'',active:true}],
             settings: {}, boards: [] };
     }
     return x;
@@ -623,6 +625,9 @@ function planStatus(){
     ? '✅ פורסם' + (b.publishedAt ? ' ב-' + new Date(b.publishedAt).toLocaleString('he-IL', {day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'}) : '') + (b.draft ? ' · יש שינויים בטיוטה שעוד לא פורסמו' : '')
     : '📝 טיוטה — הלוחמים עוד לא רואים';
   if (E.dirty) t += ' · ⚠️ שינויים לא שמורים';
+  const y = D.boards.find(x => x.date === S.addDays(E.date, -1));
+  if (y && y.status !== 'published') t += ' · ⚠️ הלוח של אתמול עוד לא פורסם';
+  else if (y && y.draft) t += ' · ⚠️ בלוח של אתמול יש שינויים שלא פורסמו — הסידור מתחשב במה שפורסם';
   $('p-status').textContent = t;
 }
 
@@ -633,14 +638,15 @@ function renderPlan(){
   $('p-count').textContent = '(' + here + ' נמצאים מתוך ' + list.length + (g !== here ? ', ' + g + ' בסידור' : '') + ')';
   const item = s => {
     const on = E.present.has(s.id), c = E.constraints[s.id] || {}, open = E.open.has(s.id);
-    const badge = c.dayOnly ? 'רק יום' : (c.from || c.to) ? '\u200E' + (c.from || '…') + '–' + (c.to || '…') + '\u200E' : '';
+    const badge = [c.dayOnly ? 'רק יום' : '', c.from ? 'מגיע ' + c.from : '', c.to ? 'עוזב ' + c.to : ''].filter(Boolean).join(' · ');
     return '<div class="pitem' + (on ? '' : ' off') + '" data-id="' + esc(s.id) + '"><div class="top">' +
       '<label class="inline"><input type="checkbox" data-k="on"' + (on ? ' checked' : '') + '> <span>' + esc(s.name) + (s.note ? '<span class="tt">' + esc(s.note) + '</span>' : '') + '</span></label>' +
       (badge ? '<span class="badge">' + esc(badge) + '</span>' : '') +
       '<button type="button" class="gear" data-k="gear" aria-label="אילוצים">⚙</button></div>' +
       (open ? '<div class="con"><label class="inline"><input type="checkbox" data-k="dayOnly"' + (c.dayOnly ? ' checked' : '') + '> רק יום (בלי לילה)</label>' +
-        '<label>זמין משעה<input type="time" data-k="from" value="' + esc(c.from || '') + '"></label>' +
-        '<label>עד שעה<input type="time" data-k="to" value="' + esc(c.to || '') + '"></label></div>' : '') +
+        '<label>מגיע בשעה<input type="time" data-k="from" value="' + esc(c.from || '') + '"></label>' +
+        '<label>עוזב בשעה<input type="time" data-k="to" value="' + esc(c.to || '') + '"></label>' +
+        '<span class="muted" style="grid-column:1/-1;font-size:12px">עולה לשמירה רק ' + S.fmtDur(S.cfg(D.settings).moveBuffer) + ' אחרי שמגיע, ויורד לפחות ' + S.fmtDur(S.cfg(D.settings).moveBuffer) + ' לפני שעוזב.</span></div>' : '') +
       '</div>';
   };
   $('p-list').innerHTML = list.length ? byTeam(list).map(({t, list: l}) => {
@@ -851,8 +857,10 @@ function renderEditbar(){
     const busy = E.slots.some((o, j) => j !== E.sel.i && o.names.includes(s.id) && o.s < sl.e && sl.s < o.e);
     const ends = E.slots.filter((o, j) => j !== E.sel.i && o.names.includes(s.id) && o.e <= sl.s).map(o => o.e);
     const lastEnd = Math.max(hist[s.id] ? hist[s.id].lastEnd - base : -Infinity, ...ends);
+    const freeAt = Math.max(hist[s.id] ? hist[s.id].freeAt - base : -Infinity,
+      ...E.slots.filter((o, j) => j !== E.sel.i && o.names.includes(s.id) && o.e <= sl.s).map(o => o.e + (+o.rest || 0)));
     const rest = sl.s - lastEnd;
-    const tag = busy ? ' (שומר בזמן הזה)' : !S.allowed(cons[s.id], sl, set, E.startMin) ? ' (אילוץ)' : rest < (sl.post === S.KITCHEN ? S.kitchenRest(sl.s, set) : set.minRest) ? (sl.post === S.KITCHEN ? ' (שמר בלילה שלפני)' : ' (מנוחה ' + S.fmtDur(rest) + ')') : '';
+    const tag = busy ? ' (שומר בזמן הזה)' : !S.allowed(cons[s.id], sl, set, E.startMin) ? ' (אילוץ / הגעה / עזיבה)' : sl.s < freeAt ? ' (מנוחה אחרי חמ״ל)' : rest < (sl.post === S.KITCHEN ? S.kitchenRest(sl.s, set) : set.minRest) ? (sl.post === S.KITCHEN ? ' (שמר בלילה שלפני)' : ' (מנוחה ' + S.fmtDur(rest) + ')') : '';
     return {s, tag, bad: !!tag};
   }).sort((a, b) => a.bad - b.bad);
   $('eb-sel').innerHTML = '<option value="">החלף ב…</option>' + opts.map(o => '<option value="' + esc(o.s.id) + '">' + (o.bad ? '' : '✓ ') + esc(o.s.name) + ' · ' + esc(teamShort(teamById(o.s.team))) + esc(o.tag) + '</option>').join('') +
@@ -992,6 +1000,8 @@ function drawPosts(){
     '<label>שם העמדה<input data-k="name" value="' + esc(p.name) + '"></label>' +
     '<label>שומרים ביום<input type="number" min="1" max="10" data-k="guards" value="' + esc(p.guards || 1) + '"></label>' +
     '<label>בלילה<input type="number" min="1" max="10" data-k="nightGuards" placeholder="כמו ביום" value="' + esc(p.nightGuards || '') + '"></label>' +
+    '<label>משמרת (שעות)<input type="number" min="1" max="24" step="0.5" data-k="shiftLen" placeholder="רגיל" value="' + esc(p.shiftLen ? p.shiftLen / 60 : '') + '"></label>' +
+    '<label>מנוחה אחרי (שעות)<input type="number" min="0" max="48" step="0.5" data-k="restAfter" placeholder="רגיל" value="' + esc(p.restAfter ? p.restAfter / 60 : '') + '"></label>' +
     '<label>פעילה משעה<input type="time" data-k="from" value="' + esc(p.from || '') + '"></label>' +
     '<label>עד שעה<input type="time" data-k="to" value="' + esc(p.to || '') + '"></label>' +
     '<label class="inline"><input type="checkbox" data-k="active"' + (p.active !== false ? ' checked' : '') + '> פעילה</label>' +
@@ -1000,7 +1010,8 @@ function drawPosts(){
 $('o-list').addEventListener('input', e => {
   const r = e.target.closest('.prow'), k = e.target.dataset.k; if (!r || !k || k === 'del') return;
   const p = PL[+r.dataset.i];
-  p[k] = k === 'active' ? e.target.checked : (k === 'guards' || k === 'nightGuards') ? (e.target.value === '' ? '' : +e.target.value) : e.target.value;
+  p[k] = k === 'active' ? e.target.checked : (k === 'guards' || k === 'nightGuards') ? (e.target.value === '' ? '' : +e.target.value)
+    : (k === 'shiftLen' || k === 'restAfter') ? (e.target.value === '' ? '' : Math.round(+e.target.value * 60)) : e.target.value;
 });
 $('o-list').addEventListener('change', e => { if (e.target.dataset.k === 'active') PL[+e.target.closest('.prow').dataset.i].active = e.target.checked; });
 $('o-list').addEventListener('click', e => {
@@ -1025,13 +1036,14 @@ const durOpt = (m) => m >= 60 ? (m % 60 ? (m / 60).toFixed(1) : m / 60) + ' שע
 function renderSettings(){
   const o = Object.assign({}, S.DEFAULT_SETTINGS, D.settings || {});
   ['dayLen', 'nightLen'].forEach(k => { $('g-' + k).innerHTML = LENS.map(m => '<option value="' + m + '"' + (+o[k] === m ? ' selected' : '') + '>' + durOpt(m) + '</option>').join(''); });
+  $('g-moveBuffer').innerHTML = [0, 60, 120, 180, 240].map(m => '<option value="' + m + '"' + (+o.moveBuffer === m ? ' selected' : '') + '>' + (m ? durOpt(m) : 'בלי מרווח') + '</option>').join('');
   $('g-minRest').innerHTML = [0, 120, 180, 240, 300, 360, 480].map(m => '<option value="' + m + '"' + (+o.minRest === m ? ' selected' : '') + '>' + (m ? durOpt(m) : 'בלי מינימום') + '</option>').join('');
   ['dayStart', 'nightFrom', 'nightTo', 'hardFrom', 'hardTo', 'windowDays', 'kitchenCount', 'kitchenFrom', 'kitchenTo'].forEach(k => { $('g-' + k).value = o[k]; });
   $('g-sheet').innerHTML = D.sheetUrl ? 'כל הנתונים נשמרים ב<a href="' + esc(D.sheetUrl) + '" target="_blank" rel="noopener">גיליון Google</a>.' : (DEMO ? 'מצב הדגמה: הנתונים נשמרים רק בדפדפן הזה.' : '');
 }
 $('g-save').onclick = async () => {
   const o = {};
-  ['dayStart', 'dayLen', 'nightLen', 'nightFrom', 'nightTo', 'hardFrom', 'hardTo', 'minRest', 'windowDays', 'kitchenCount', 'kitchenFrom', 'kitchenTo'].forEach(k => { o[k] = $('g-' + k).value; });
+  ['dayStart', 'dayLen', 'nightLen', 'nightFrom', 'nightTo', 'hardFrom', 'hardTo', 'minRest', 'windowDays', 'kitchenCount', 'kitchenFrom', 'kitchenTo', 'moveBuffer'].forEach(k => { o[k] = $('g-' + k).value; });
   $('g-save').disabled = true;
   try { D.settings = await api('adminSaveSettings', CODE, o); toast('נשמר'); if (!E.slots.length) { E.startMin = S.hm(o.dayStart) ?? E.startMin; $('p-start').value = S.fmt(E.startMin); } }
   catch(e){ alert(e.message); }
