@@ -45,7 +45,7 @@ for (let d = 0; d < 14; d++) {
   for (const id of ks.names) {
     kCount[id] = (kCount[id] || 0) + 1;
     if (res.slots.some(s => s !== ks && s.names.includes(id) && s.s < ks.e && ks.s < s.e)) kGuardSameDay++;
-    if (y && y.slots.some(s => s.post !== S.KITCHEN && s.names.includes(id) && s.e > 22 * 60)) kNightBefore++;
+    if (y && y.slots.some(s => s.post !== S.KITCHEN && s.names.includes(id) && s.e > 24 * 60)) kNightBefore++;
   }
   boards.push({ date, status: 'published', present, slots: res.slots });
   date = S.addDays(date, 1);
@@ -54,7 +54,7 @@ ok(empties === 0, 'אין משבצות ריקות');
 ok(twoNights === 0, 'אף אחד לא שומר שני לילות ברצף (' + twoNights + ')');
 ok(Object.values(kCount).every(n => n === 1), 'תורנות מטבח בתור: אף אחד לא קיבל פעמיים (' + Object.keys(kCount).length + ' תורנים שונים ב-14 ימים)');
 ok(kGuardSameDay === 0, 'תורן מטבח לא שומר בשעות התורנות');
-ok(kNightBefore === 0, 'תורן מטבח לא שמר בלילה שלפני');
+ok(kNightBefore === 0, 'תורן מטבח לא שמר אחרי 00:00 בלילה שלפני');
 ok(overlaps === 0, 'אף אחד לא בשתי עמדות באותו זמן');
 ok(worst === 0, 'כולם קיבלו מנוחה של 4 שעות לפחות (אזהרות: ' + worst + ')');
 ok(sameNight <= 2, 'כמעט אף אחד לא שומר באותה שעת לילה יומיים ברצף (' + sameNight + ')');

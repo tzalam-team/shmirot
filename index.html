@@ -99,6 +99,9 @@ button.nm.flagbad{border-color:var(--bad);background:var(--bad-bg);color:var(--b
 .warns{display:flex;flex-direction:column;gap:4px;font-size:14px}
 .warns div{border-radius:6px;padding:4px 10px;background:var(--warn-bg);color:var(--warn)}
 .warns div.bad{background:var(--bad-bg);color:var(--bad)}
+.gap{display:inline-block;font-size:11px;border-radius:999px;padding:0 6px;margin:0 3px;background:var(--panel);color:var(--ink-2);white-space:nowrap}
+.gap.short{background:var(--bad-bg);color:var(--bad)}.gap.mid{background:var(--warn-bg);color:var(--warn)}
+.chain{white-space:nowrap}
 
 .editbar{position:fixed;bottom:0;left:0;right:0;background:var(--band);color:var(--band-ink);padding:10px 0;box-shadow:0 -4px 16px rgba(0,0,0,.25);z-index:5}
 .editbar .wrap{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
@@ -332,6 +335,9 @@ table.cal th.today{outline:2px solid var(--olive)}
         </div>
         <div id="tm-board"></div>
         <div class="warns" id="tm-warns" style="margin-top:10px"></div>
+        <h3 style="margin-top:16px">סיכום ומנוחות</h3>
+        <p class="muted" style="margin:0 0 6px">לכל לוחם: מתי הוא שומר וכמה מנוחה יש לו בין שמירה לשמירה. <span class="gap short">אדום</span> = פחות מהמנוחה המינימלית, <span class="gap mid">צהוב</span> = עד שעתיים מעליה.</p>
+        <div class="tablebox"><table id="tm-sum"></table></div>
         <div class="actions" style="margin-top:14px">
           <button type="button" class="primary" id="tm-copy">📋 העתק לוואטסאפ</button>
           <button type="button" class="danger" id="tm-del">מחק את הסידור של היום הזה</button>
@@ -425,7 +431,7 @@ table.cal th.today{outline:2px solid var(--olive)}
   </div>
 </div>
 
-<script src="scheduler.js?v=18"></script>
+<script src="scheduler.js?v=19"></script>
 <script>
 'use strict';
 const API_URL = 'https://script.google.com/macros/s/AKfycbwubPBm-VSoPr5C7eoI71PT5ykh6QT4lJWXbkmWKYU97vsowKmyLThe_NbyfuS-zILXfg/exec';
@@ -983,6 +989,26 @@ function renderBoardEditor(){
   renderEditbar();
 }
 
+/**
+ * הפרשים: לכל לוחם — המשמרות שלו לפי הסדר, וכמה מנוחה בין כל אחת לבאה.
+ * prevEnd = מתי סיים לשמור לאחרונה בימים הקודמים (בדקות יחסית ללוח).
+ */
+function gapInfo(slots, id, prevEnd, minRest){
+  const mine = slots.filter(s => s.names.includes(id)).sort((a, b) => a.s - b.s);
+  const g = m => { const h = m / 60; return '<span class="gap' + (m < minRest ? ' short' : m < minRest + 120 ? ' mid' : '') + '">' + (Number.isInteger(h) ? h : h.toFixed(1)) + ' ש׳</span>'; };
+  let chain = '', min = Infinity, last = null;
+  const fromPrev = mine.length && prevEnd > -Infinity ? mine[0].s - prevEnd : null;
+  for (const s of mine) {
+    if (last) { const m = s.s - last.e; min = Math.min(min, m); chain += g(m); }
+    chain += '<span class="chain">' + (s.post === S.KITCHEN ? '🍳 ' : '') + S.fmt(s.s) + '–' + S.fmt(s.e) + '</span>';
+    last = s;
+  }
+  if (fromPrev != null) min = Math.min(min, fromPrev);
+  return { n: mine.filter(s => s.post !== S.KITCHEN).length, chain, min, fromPrev, gap: g,
+    hrs: mine.filter(s => s.post !== S.KITCHEN).reduce((a, s) => a + s.e - s.s, 0) / 60 };
+}
+function gapCell(info){ return info.min === Infinity ? '<span class="muted">–</span>' : info.gap(info.min); }
+
 function renderDaySummary(){
   const set = S.cfg(D.settings);
   const hist = S.summarizeHistory(histBefore(E.date), E.date, D.settings);
@@ -992,14 +1018,14 @@ function renderDaySummary(){
     const hrs = mine.reduce((a, s) => a + (s.e - s.s), 0) / 60;
     const hard = mine.reduce((a, s) => a + S.overlapDaily(s.s, s.e, set.hardFrom, set.hardTo), 0) / 60;
     const h = hist[id] || {hours: 0, hard: 0, days: 0};
-    return { id, k, n: mine.length, hrs, hard, times: mine.sort((a,b)=>a.s-b.s).map(s => S.fmt(s.s)).join(', '),
-      avg: (h.hours + hrs) / (h.days + 1) };
+    const gi = gapInfo(E.slots, id, hist[id] ? hist[id].lastEnd - S.dayIndex(E.date) * 1440 : -Infinity, set.minRest);
+    return { id, k, n: mine.length, hrs, hard, gi, avg: (h.hours + hrs) / (h.days + 1) };
   }).sort((a, b) => b.hrs - a.hrs || a.id.localeCompare(b.id));
   const max = Math.max(1, ...rows.map(r => r.hrs));
-  $('p-sum').innerHTML = '<thead><tr><th>לוחם</th><th>צוות</th><th>שמירות</th><th>שעות היום</th><th>שעות קשות</th><th>ממוצע ליום (כולל עבר)</th><th>מתי</th></tr></thead><tbody>' +
+  $('p-sum').innerHTML = '<thead><tr><th>לוחם</th><th>צוות</th><th>שמירות</th><th>שעות היום</th><th>שעות קשות</th><th>ממוצע ליום (כולל עבר)</th><th>מנוחה הכי קצרה</th><th>מתי ומנוחה ביניהן</th></tr></thead><tbody>' +
     rows.map(r => '<tr><td>' + esc(nameOf(r.id)) + '</td><td class="muted">' + esc(teamShort(teamOf(r.id))) + '</td><td class="num">' + r.n + '</td><td><div class="row" style="gap:6px;flex-wrap:nowrap;align-items:center"><span class="num">' + r.hrs.toFixed(1) +
       '</span><div class="bar" style="flex:1"><i style="width:' + (100 * r.hrs / max) + '%"></i></div></div></td><td class="num">' + (r.hard ? r.hard.toFixed(1) : '–') +
-      '</td><td class="num">' + r.avg.toFixed(1) + '</td><td class="muted">' + (r.k ? '🍳 תורן מטבח ' : '') + esc(r.times) + '</td></tr>').join('') + '</tbody>';
+      '</td><td class="num">' + r.avg.toFixed(1) + '</td><td>' + gapCell(r.gi) + '</td><td>' + r.gi.chain + '</td></tr>').join('') + '</tbody>';
 }
 
 /**
@@ -1053,7 +1079,7 @@ function renderEditbar(){
     const freeAt = Math.max(hist[s.id] ? hist[s.id].freeAt - base : -Infinity,
       ...E.slots.filter((o, j) => j !== E.sel.i && o.names.includes(s.id) && o.e <= sl.s).map(o => o.e + (+o.rest || 0)));
     const rest = sl.s - lastEnd;
-    const tag = A && !A.includes(s.id) ? ((D.posts.find(p => p.id === sl.post) || {}).only ? ' (לא מורשה)' : loopIds().has(s.id) ? ' (חמליסט — בלופ)' : ' (לא מצוות המוצב)') : busy ? ' (שומר בזמן הזה)' : !S.allowed(cons[s.id], sl, set, E.startMin) ? ' (אילוץ / הגעה / עזיבה)' : sl.s < freeAt ? ' (מנוחה אחרי חמ״ל)' : rest < (sl.post === S.KITCHEN ? S.kitchenRest(sl.s, set) : set.minRest) ? (sl.post === S.KITCHEN ? ' (שמר בלילה שלפני)' : ' (מנוחה ' + S.fmtDur(rest) + ')') : '';
+    const tag = A && !A.includes(s.id) ? ((D.posts.find(p => p.id === sl.post) || {}).only ? ' (לא מורשה)' : loopIds().has(s.id) ? ' (חמליסט — בלופ)' : ' (לא מצוות המוצב)') : busy ? ' (שומר בזמן הזה)' : !S.allowed(cons[s.id], sl, set, E.startMin) ? ' (אילוץ / הגעה / עזיבה)' : sl.s < freeAt ? ' (מנוחה אחרי חמ״ל)' : rest < (sl.post === S.KITCHEN ? S.kitchenRest(sl.s, set) : set.minRest) ? (sl.post === S.KITCHEN ? ' (שמר אחרי 00:00 בלילה שלפני)' : ' (מנוחה ' + S.fmtDur(rest) + ')') : '';
     return {s, tag: tag || (ruleOf(s.id) === 'רק כשחסר' ? ' (רק כשחסר)' : ''), bad: !!tag};
   }).sort((a, b) => a.bad - b.bad);
   $('eb-sel').innerHTML = '<option value="">החלף ב…</option>' + opts.map(o => '<option value="' + esc(o.s.id) + '">' + (o.bad ? '' : '✓ ') + esc(o.s.name) + ' · ' + esc(teamShort(teamById(o.s.team))) + esc(o.tag) + '</option>').join('') +
@@ -1218,6 +1244,12 @@ function renderTeamBoard(){
   $('tm-warns').innerHTML = W.length ? W.map(w => { const s = TM.slots[w.slot];
     return '<div class="' + (w.level === 'bad' ? 'bad' : '') + '">' + (w.level === 'bad' ? '⛔ ' : '⚠️ ') + (w.ids[0] ? esc(nameOf(w.ids[0])) + ' — ' : '') + esc(w.text) + ' · ' + TR(s.s, s.e) + ' ' + esc(postNameOf(s.post)) + '</div>'; }).join('')
     : '<div style="background:var(--ok-bg);color:var(--ok)">✅ אין בעיות. כל הכללים נשמרו.</div>';
+  const minRest = S.cfg(tmSettings()).minRest, hist = S.summarizeHistory(tmHistory(), TM.date, tmSettings()), base = S.dayIndex(TM.date) * 1440;
+  const rows = tmTeamSoldiers().filter(s => TM.present.has(s.id)).map(s => ({ s, gi: gapInfo(TM.slots, s.id, hist[s.id] ? hist[s.id].lastEnd - base : -Infinity, minRest) }))
+    .sort((a, b) => a.gi.min - b.gi.min || b.gi.hrs - a.gi.hrs);
+  $('tm-sum').innerHTML = '<thead><tr><th>לוחם</th><th>שמירות</th><th>שעות</th><th>מנוחה מאתמול</th><th>מנוחה הכי קצרה</th><th>מתי ומנוחה ביניהן</th></tr></thead><tbody>' +
+    rows.map(({s, gi}) => '<tr><td>' + esc(s.name) + ((TM.cons[s.id] || {}).nightOnly ? ' 🌙' : (TM.cons[s.id] || {}).dayOnly ? ' ☀️' : '') + '</td><td class="num">' + gi.n + '</td><td class="num">' + gi.hrs.toFixed(1) +
+      '</td><td>' + (gi.fromPrev == null ? '<span class="muted">–</span>' : gi.gap(gi.fromPrev)) + '</td><td>' + gapCell(gi) + '</td><td>' + (gi.chain || '<span class="muted">לא שומר</span>') + '</td></tr>').join('') + '</tbody>';
   const ed = $('tm-edit');
   if (!TM.sel) { ed.hidden = true; return; }
   const sl = TM.slots[TM.sel.i], cur = sl.names[TM.sel.k] || '';

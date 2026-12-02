@@ -74,12 +74,13 @@
   }
 
   const KITCHEN = '__kitchen'; // "עמדה" מיוחדת לתורן מטבח
+  // פיזור: כמה חשוב שהמנוחה בין שמירות תהיה ארוכה ושווה
+  const GAP_W = 0.4, GAP_GOAL = 8, GAP_SCORE = 0.6;
 
-  /** תורן מטבח לא שומר בלילה שלפני: כמה דקות צריך להיות פנוי לפני תחילת התורנות */
+  /** תורן מטבח יכול לשמור בלילה שלפני רק עד 00:00 (למשל 22:00–00:00), ואז ישן עד התורנות */
   function kitchenRest(t, c) {
-    if (c.nightFrom == null) return c.minRest;
-    const n = Math.floor((t - c.nightFrom) / DAY) * DAY + c.nightFrom; // תחילת הלילה האחרון לפני t
-    return Math.max(c.minRest, t - n);
+    const mid = Math.floor(t / DAY) * DAY; // חצות שלפני תחילת התורנות
+    return Math.max(c.minRest, t - mid);
   }
 
   /* ---------- בניית משבצות ---------- */
@@ -288,9 +289,9 @@
       const st = {};
       for (const id of present) {
         const h = H(id);
-        st[id] = { hours: 0, hard: 0, busy: [], lastEnd: h.lastEnd - base, freeAt: h.freeAt - base, sameHour: 0, posts: {} };
+        st[id] = { hours: 0, hard: 0, busy: [], lastEnd: h.lastEnd - base, lastEnd0: h.lastEnd - base, freeAt: h.freeAt - base, sameHour: 0, posts: {} };
       }
-      const slots = template.map(t => ({ s: t.s, e: t.e, post: t.post, need: t.need, names: [] }));
+      const slots = template.map(t => Object.assign({ s: t.s, e: t.e, post: t.post, need: t.need, names: [] }, t.rest ? { rest: t.rest } : {})); // rest נשמר בלוח — כדי שהמנוחה אחרי חמ״ל תיבדק גם למחרת
       let penalty = 0;
       // שיבוץ מראש: הסמל קבע מי במשבצת — שמים אותו קודם, והשאר מסתדר סביבו
       for (const p of input.pins || []) {
@@ -347,7 +348,7 @@
             // 1. מנוחה
             const rest = t.s - Math.max(s.lastEnd, ...s.busy.filter(([, b]) => b <= t.s).map(([, b]) => b));
             if (rest < c.minRest || t.s < s.freeAt) cost += 1000 + Math.max(c.minRest - rest, s.freeAt - t.s);
-            else cost -= Math.min(rest, 12 * 60) / 600; // עדיפות קלה למי שנח יותר
+            else cost -= GAP_W * Math.min(rest, 12 * 60) / 60; // עדיפות למי שנח יותר — מפזר את השמירות שווה
             // 1ב. לא שני לילות ברצף
             if (t.nightMin && h.prevNight && !(cons[id] && cons[id].nightOnly)) cost += 600; // מי שרק לילה — שומר כל לילה
             // 2. סך שעות (ממוצע ליום נוכחות, כולל היום)
@@ -391,7 +392,18 @@
       for (let i = 0; i < template.length; i++) for (const id of slots[i].names) {
         for (const k2 of template[i].hourKeys) reps += H(id).hourW[k2] * (template[i].hardMin ? 0.5 : 0.15);
       }
-      const score = penalty + 20 * variance(rates) + 30 * variance(hards) + reps;
+      // הפרשים: לכל לוחם, מנוחה קצרה בין שמירות (מתחת ל-GAP_GOAL) עולה בריבוע
+      let gaps = 0;
+      for (const id of present) {
+        const s = st[id];
+        const b = s.busy.slice().sort((x, y) => x[0] - y[0]);
+        let prev = s.lastEnd0;
+        for (const [a, e] of b) {
+          if (prev > -Infinity) { const g = (a - prev) / 60; if (g < GAP_GOAL) gaps += (GAP_GOAL - g) * (GAP_GOAL - g); }
+          prev = e;
+        }
+      }
+      const score = penalty + 20 * variance(rates) + 30 * variance(hards) + reps + GAP_SCORE * gaps;
       return { slots, score };
     }
   }
@@ -456,7 +468,7 @@
       for (const { sl, i } of list) {
         if (sl.s >= prevEnd && sl.s < freeAt) out.push({ level: 'warn', text: 'צריך מנוחה ארוכה אחרי חמ״ל (פנוי מ-' + fmt(freeAt) + ')', slot: i, ids: [id] });
         else if (sl.s < prevEnd) out.push({ level: 'bad', text: sl.post === KITCHEN ? 'שומר בזמן התורנות' : 'שומר בשתי עמדות באותו זמן', slot: i, ids: [id] });
-        else if (sl.post === KITCHEN && sl.s - prevEnd < kitchenRest(sl.s, c)) out.push({ level: 'warn', text: 'שמר בלילה שלפני התורנות', slot: i, ids: [id] });
+        else if (sl.post === KITCHEN && sl.s - prevEnd < kitchenRest(sl.s, c)) out.push({ level: 'warn', text: 'שמר אחרי 00:00 בלילה שלפני התורנות', slot: i, ids: [id] });
         else if (sl.s - prevEnd < c.minRest) out.push({ level: 'warn', text: 'מנוחה של ' + fmtDur(sl.s - prevEnd) + ' בלבד', slot: i, ids: [id] });
         prevEnd = Math.max(prevEnd, sl.e);
         freeAt = Math.max(freeAt, sl.e + (+sl.rest || 0));
