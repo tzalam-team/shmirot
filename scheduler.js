@@ -507,7 +507,7 @@
 
     // 1. לוחם שהוזז: משמרות אחרות שלו שמתנגשות עם מה שהסמל שם עכשיו — משתחררות (חוץ מנעולות).
     //    התנגשויות ישנות שהיו לפני השינוי (למשל כשחסרים אנשים) — לא נוגעים בהן.
-    const freedBy = {};
+    const freedBy = {}, keepAny = {};
     for (const id of new Set(input.changed || [])) {
       if (!id) continue;
       const now = fixed.filter(f => f.id === id && slots[f.i] && slots[f.i].names.includes(id)).map(f => slots[f.i]);
@@ -534,9 +534,14 @@
       const le = h.lastEnd - base, fa = h.freeAt - base, kit = sl.post === KITCHEN;
       if (sl.s < fa || sl.s - le < (kit ? kitchenRest(sl.s, c) : c.minRest) || (kit && h.kYest)) {
         take(i, id); queue.add(i);
-        freedBy[i] = id; // אין מחליף בכלל — עדיף שיישאר (עם אזהרה) מאשר עמדה ריקה
+        freedBy[i] = id; keepAny[i] = id; // אין מחליף בכלל — עדיף שיישאר (עם אזהרה) מאשר עמדה ריקה
       }
     }));
+    // recheck: תורן מטבח ששובץ לשמירה אסורה (אחרי המטבח, לא 22:00–00:00) כשהיה חסר אנשים — מנסים להחליף
+    if (input.recheck) slots.forEach((k, ki) => { if (k.post === KITCHEN) k.names.forEach(id => {
+      if (!id) return;
+      for (const x of mine(id)) if (x.i !== ki && x.sl.post !== KITCHEN && !isFixed(x.i, id) && clash(k, x.sl, c)) { take(x.i, id); queue.add(x.i); freedBy[x.i] = id; keepAny[x.i] = id; }
+    }); });
 
     // האם לוחם יכול להיכנס למשבצת i בלי לשבור כלל (מתעלם מהמשבצת skip)
     function feasible(id, i, skip) {
@@ -608,7 +613,7 @@
         if (chain) { take(chain.j, chain.id); put(i, chain.id); put(chain.j, chain.r); continue; }
         // אין מחליף: מי ששוחרר רק בגלל מנוחה קצרה חוזר למקומו (עדיף מנוחה קצרה עם אזהרה מאשר עמדה ריקה)
         const back = freedBy[i];
-        if (back && !sl.names.includes(back) && maxShifts(cons[back]) === Infinity && mine(back).every(x => softOk(x.sl, sl, c))) {
+        if (back && !sl.names.includes(back) && (keepAny[i] === back || (maxShifts(cons[back]) === Infinity && mine(back).every(x => softOk(x.sl, sl, c))))) {
           put(i, back); kept.push(i); delete freedBy[i]; continue;
         }
         unfilled.push(i);

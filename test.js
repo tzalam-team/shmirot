@@ -329,6 +329,12 @@ console.log('\nמחר מתעדכן אחרי שינוי היום (recheck):');
   const r = S.repair({ date: '2026-12-04', startMin: 480, slots: b2.slots, present: ids, settings: {}, history: [B1], recheck: true });
   ok(!r.slots.find(x => x.post === f2.post && x.s === f2.s).names.includes(who), 'מי ששם לסוף הלילה היום — יורד מהשמירה הראשונה מחר');
   ok(r.changes.filter(c => c.from).length === 1 && !r.unfilled.length, 'רק המשמרת הזו הוחלפה, שום דבר לא נשאר ריק');
+  // תורן מטבח ששובץ אחרי המטבח (לא 22–00) — מוחלף
+  const k2 = r.slots.find(x => x.post === S.KITCHEN), kid = k2.names[0];
+  const late = r.slots.find(x => x.post !== S.KITCHEN && x.s >= 1440 + 120 && x.s < 1440 + 300);
+  late.names[0] = kid;
+  const r5 = S.repair({ date: '2026-12-04', startMin: 480, slots: r.slots, present: ids, settings: {}, history: [B1], recheck: true });
+  ok(!r5.slots.find(x => x.post === late.post && x.s === late.s).names.includes(kid) && !r5.unfilled.length, 'תורן המטבח שקיבל שמירה בלילה אחרי המטבח — מוחלף');
 }
 
 console.log(fail ? '\n❌ ' + fail + ' בדיקות נכשלו' : '\n✅ כל הבדיקות עברו');
