@@ -232,6 +232,7 @@ table.cal th.today{outline:2px solid var(--olive)}
         <label style="flex:1;min-width:170px">🛡 צוות מוצב <span class="muted">(שמירות + מטבח)</span><select id="p-role-post"></select></label>
         <label style="flex:1;min-width:170px">🚙 צוות כרמל <span class="muted">(כרמל + כרמל ב׳, לא בסידור)</span><select id="p-role-carmel"></select></label>
       </div>
+      <div class="pinbox" id="p-carmel" hidden style="margin-bottom:12px"></div>
 
       <h3>מי נמצא <span class="muted" id="p-count"></span></h3>
       <div class="actions" style="margin-bottom:8px">
@@ -374,7 +375,7 @@ table.cal th.today{outline:2px solid var(--olive)}
   </div>
 </div>
 
-<script src="scheduler.js?v=14"></script>
+<script src="scheduler.js?v=15"></script>
 <script>
 'use strict';
 const API_URL = 'https://script.google.com/macros/s/AKfycbwubPBm-VSoPr5C7eoI71PT5ykh6QT4lJWXbkmWKYU97vsowKmyLThe_NbyfuS-zILXfg/exec';
@@ -491,6 +492,9 @@ function boardTable(board, posts, nameOf, opts){
 function boardText(board, posts, nameOf, roles){
   let t = '🪖 *שמירות — ' + dayLabel(board.date) + '*\n';
   if (roles && roleLine(roles)) t += roleLine(roles) + '\n';
+  const cr = board.roles || roles || {};
+  if ((cr.a || []).length) t += '\n*🚙 כרמל א׳*\n' + cr.a.map(nameOf).join(', ') + '\n';
+  if ((cr.b || []).length) t += '\n*🚙 כרמל ב׳*\n' + cr.b.map(nameOf).join(', ') + '\n';
   for (const p of posts) {
     const list = board.slots.filter(s => s.post === p.id).sort((a,b) => a.s - b.s);
     if (!list.length) continue;
@@ -541,7 +545,7 @@ function renderPublic(){
   }
   $('view-dates').innerHTML = boards.map(b => '<button type="button" data-d="' + b.date + '" aria-pressed="' + (b.date === viewDate) + '">' + esc(dayLabel(b.date)) + '</button>').join('');
   const b = boards.find(x => x.date === viewDate);
-  $('view-board').innerHTML = boardTable(b, withK(P.posts), publicNameOf, {me});
+  $('view-board').innerHTML = carmelTable(b.roles, publicNameOf, me) + boardTable(b, withK(P.posts), publicNameOf, {me});
   $('view-actions').hidden = false;
   // השמירות שלי — בכל הלוחות שפורסמו
   if (!me) { $('mine').innerHTML = '<p class="muted" style="margin:0">בחר שם כדי לראות את השמירות שלך מודגשות.</p>'; return; }
@@ -681,7 +685,7 @@ function openEditor(date){
     constraints: def ? def.constraints : JSON.parse(JSON.stringify(src ? src.constraints || {} : {})),
     slots: src ? JSON.parse(JSON.stringify(src.slots)) : [],
     pins: JSON.parse(JSON.stringify(src ? src.pins || [] : [])),
-    roles: Object.assign({post: '', carmel: ''}, (src && src.roles) || (D.boards.filter(x => x.date < date && (x.draft || x).roles).map(x => (x.draft || x).roles).pop()) || {}),
+    roles: Object.assign({post: '', carmel: '', a: [], b: []}, (src && src.roles) || (D.boards.filter(x => x.date < date && (x.draft || x).roles).map(x => (x.draft || x).roles).pop()) || {}),
     open: new Set(), sel: null, dirty: false
   };
   $('p-date').value = date;
@@ -708,6 +712,7 @@ function renderPlan(){
   const topt = cur => '<option value="">— לא נבחר —</option>' + (D.teams || []).map(t => '<option value="' + esc(t.id) + '"' + (t.id === cur ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('');
   $('p-role-post').innerHTML = topt(E.roles.post);
   $('p-role-carmel').innerHTML = topt(E.roles.carmel);
+  renderCarmel();
   const list = activeSoldiers();
   const g = guarding().length, here = list.filter(s => E.present.has(s.id)).length;
   $('p-count').textContent = '(' + here + ' נמצאים מתוך ' + list.length + (g !== here ? ', ' + g + ' בסידור' : '') + ')';
@@ -736,6 +741,37 @@ function renderPlan(){
   }).join('') : '<p class="muted">אין לוחמים. הוסף בלשונית "לוחמים".</p>';
   renderPins();
   renderBoardEditor();
+}
+
+/* ---------- כרמל א׳ / ב׳ ---------- */
+function renderCarmel(){
+  const box = $('p-carmel');
+  const list = E.roles.carmel ? activeSoldiers().filter(s => s.team === E.roles.carmel && E.present.has(s.id)) : [];
+  box.hidden = !E.roles.carmel;
+  if (!E.roles.carmel) return;
+  const a = E.roles.a || [], b = E.roles.b || [];
+  const cnt = l => list.filter(s => l.includes(s.id)).length;
+  box.innerHTML = '<h3 style="margin:0 0 4px">🚙 מי בכרמל א׳ ומי בכרמל ב׳</h3>' +
+    '<p class="muted" style="margin:0 0 8px">כרמל א׳: ' + cnt(a) + ' מתוך 8 (7 + נהג) · כרמל ב׳: ' + cnt(b) + ' מתוך 4. מופיע בלוח, בקישור ללוחמים ובוואטסאפ. נשאר כמו בלוח הקודם עד שמשנים.</p>' +
+    (list.length ? '<div class="plist">' + list.map(s => '<div class="pitem"><div class="top"><span style="flex:1">' + esc(s.name) + '</span>' +
+      '<select data-cid="' + esc(s.id) + '" aria-label="כרמל">' + [['', '—'], ['a', 'כרמל א׳'], ['b', 'כרמל ב׳']].map(([v, t]) =>
+        '<option value="' + v + '"' + ((v === 'a' && a.includes(s.id)) || (v === 'b' && b.includes(s.id)) || (!v && !a.includes(s.id) && !b.includes(s.id)) ? ' selected' : '') + '>' + t + '</option>').join('') +
+      '</select></div></div>').join('') + '</div>' : '<p class="muted" style="margin:0">אף אחד מצוות כרמל לא מסומן כנמצא.</p>');
+}
+$('p-carmel').addEventListener('change', e => {
+  const id = e.target.dataset.cid; if (!id) return;
+  E.roles.a = (E.roles.a || []).filter(x => x !== id); E.roles.b = (E.roles.b || []).filter(x => x !== id);
+  if (e.target.value) E.roles[e.target.value].push(id);
+  E.dirty = true; planStatus(); renderCarmel(); renderBoardEditor();
+});
+/** טבלת כרמל: עמודה לכרמל א׳ ועמודה לכרמל ב׳ */
+function carmelTable(roles, nameOf, me){
+  const a = (roles && roles.a) || [], b = (roles && roles.b) || [];
+  if (!a.length && !b.length) return '';
+  const cell = id => id ? '<span class="nm' + (id === me ? ' me' : '') + '">' + esc(nameOf(id)) + '</span>' : '';
+  let h = '<div class="tablebox" style="margin-bottom:10px"><table><thead><tr><th>🚙 כרמל א׳</th><th>🚙 כרמל ב׳</th></tr></thead><tbody>';
+  for (let i = 0; i < Math.max(a.length, b.length); i++) h += '<tr><td>' + cell(a[i]) + '</td><td>' + cell(b[i]) + '</td></tr>';
+  return h + '</tbody></table></div>';
 }
 
 /* ---------- שיבוץ מראש ---------- */
@@ -839,6 +875,7 @@ $('p-date').onchange = e => {
 };
 ['post', 'carmel'].forEach(k => { $('p-role-' + k).onchange = e => {
   E.roles[k] = e.target.value;
+  if (k === 'carmel') { E.roles.a = []; E.roles.b = []; }
   const o = k === 'post' ? 'carmel' : 'post';
   if (E.roles[o] === E.roles[k]) E.roles[o] = '';
   E.dirty = true; renderPlan();
@@ -876,7 +913,7 @@ function renderBoardEditor(){
   const W = warnings();
   const flag = {};
   W.forEach(w => (w.ids.length ? w.ids : ['']).forEach(id => { const k = w.slot + '|' + id; flag[k] = flag[k] === 'bad' || w.level === 'bad' ? 'bad' : 'warn'; }));
-  $('p-board').innerHTML = (roleLine(E.roles) ? '<div class="kitchen">' + esc(roleLine(E.roles)) + '</div>' : '') + boardTable({slots: E.slots}, withK(D.posts), nameOf, { settings: D.settings, render: (id, i, k) => {
+  $('p-board').innerHTML = (roleLine(E.roles) ? '<div class="kitchen">' + esc(roleLine(E.roles)) + '</div>' : '') + carmelTable(E.roles, nameOf) + boardTable({slots: E.slots}, withK(D.posts), nameOf, { settings: D.settings, render: (id, i, k) => {
     const f = flag[i + '|' + id];
     const sel = E.sel && E.sel.i === i && E.sel.k === k;
     return '<button type="button" class="nm' + (!id ? ' empty' : '') + (f === 'bad' ? ' flagbad' : f ? ' flag' : '') + (sel ? ' sel' : '') +
