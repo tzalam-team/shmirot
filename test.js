@@ -143,5 +143,27 @@ ok(m('[26/11/2026, 18:02:36] ישראל ישראלי: גל כהן').ids.join() =
 ok(m('כהן').ids.length === 0, 'שם משפחה לבד לא מסמן אף אחד');
 ok(m('יוסי לוי').unknown.length === 1, 'שם לא מוכר מופיע ב"לא זוהו"');
 
+console.log('צוות מוצב וצוות כרמל');
+{
+  // צוות מוצב (12) שומר ותורן מטבח; חמ״ל פלוגתי: כולם חוץ מכרמל (מוצב + 6 של מפל״ג/חפ״ק)
+  const ps = [
+    { id: 'g1', name: 'ש.ג', guards: 1, nightGuards: 2 },
+    { id: 'g2', name: 'צהובה', guards: 1, nightGuards: 2 },
+    { id: 'hq', name: 'חמ״ל', guards: 1, shiftLen: 480, restAfter: 960 }
+  ];
+  const outpost = Array.from({ length: 12 }, (_, i) => 'm' + i);
+  const hq = Array.from({ length: 6 }, (_, i) => 'h' + i);
+  const pool = outpost.concat(hq); // כרמל לא נכנס בכלל
+  const allow = { g1: outpost, g2: outpost, [S.KITCHEN]: outpost };
+  const r = S.schedule({ date: '2026-12-03', present: pool, posts: ps, settings: {}, history: [], seed: 5, tries: 150, allow });
+  const on = p => r.slots.filter(s => s.post === p).flatMap(s => s.names);
+  ok(on('g1').concat(on('g2')).every(id => outpost.includes(id)), 'שמירות רק מצוות המוצב');
+  ok(on(S.KITCHEN).every(id => outpost.includes(id)), 'תורן מטבח מצוות המוצב');
+  ok(on('hq').length === 3 && on('hq').every(id => pool.includes(id)), 'חמ״ל מכל מי שלא בכרמל');
+  ok(!r.warnings.some(w => w.level === 'bad'), 'אין משבצות ריקות או חפיפות');
+  const w = S.check({ date: '2026-12-03', slots: [{ s: 600, e: 720, post: 'g1', need: 1, names: ['h0'] }], present: pool, allow });
+  ok(w.some(x => x.text === 'לא מצוות המוצב'), 'אזהרה כששמים בשמירה מישהו שלא מהמוצב');
+}
+
 console.log(fail ? '\n❌ ' + fail + ' בדיקות נכשלו' : '\n✅ כל הבדיקות עברו');
 process.exit(fail ? 1 : 0);

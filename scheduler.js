@@ -224,7 +224,8 @@
    * בונה לוח הוגן.
    * input: { date, present:[id], constraints:{id:{dayOnly,from,to}}, posts, settings, history:boards, seed, tries,
  *          pins:[{post, s, id}] — שיבוץ מראש,
- *          reserve:[id] — "רק כשחסר": מקבלים משמרת רק כשאין מישהו אחר שנח מספיק }
+ *          reserve:[id] — "רק כשחסר": מקבלים משמרת רק כשאין מישהו אחר שנח מספיק,
+ *          allow:{post:[id]} — מי מותר בעמדה (למשל רק צוות המוצב). עמדה שלא מופיעה = כולם }
    * מחזיר: { slots, warnings, score }
    */
   function schedule(input) {
@@ -239,6 +240,7 @@
     const tries = input.tries || 300;
     const rand = rng(input.seed || Date.now());
     const reserve = new Set(input.reserve || []);
+    const allow = allowSets(input.allow);
 
     // סדר המשבצות: לפי זמן, ובתוך אותו זמן קודם הקשות (לילה) כדי שיקבלו את הבחירה הטובה
     template.forEach((sl, i) => {
@@ -256,7 +258,7 @@
     }
     best.warnings = check({
       date: input.date, slots: best.slots, present, constraints: cons, settings: input.settings,
-      history: input.history, startMin: start, posts: input.posts
+      history: input.history, startMin: start, posts: input.posts, allow: input.allow
     });
     return best;
 
@@ -289,6 +291,7 @@
           for (const id of present) {
             const s = st[id];
             if (sl.names.includes(id)) continue;
+            if (allow[t.post] && !allow[t.post].has(id)) continue;
             if (!allowed(cons[id], t, c, start)) continue;
             if (s.busy.some(([a, b]) => a < t.e && t.s < b)) continue;
             const h = H(id);
@@ -355,6 +358,13 @@
     }
   }
 
+  /** {post:[id]} -> {post:Set} */
+  function allowSets(a) {
+    const o = {};
+    for (const k in a || {}) if (Array.isArray(a[k])) o[k] = new Set(a[k]);
+    return o;
+  }
+
   function variance(a) {
     if (!a.length) return 0;
     const m = a.reduce((x, y) => x + y, 0) / a.length;
@@ -372,6 +382,7 @@
     const hist = summarizeHistory(input.history, input.date, input.settings);
     const cons = input.constraints || {};
     const present = new Set(input.present || []);
+    const allow = allowSets(input.allow);
     const out = [];
     const per = {};
     (input.slots || []).forEach((sl, i) => {
@@ -381,6 +392,7 @@
         if (!id) continue;
         (per[id] = per[id] || []).push(i);
         if (!present.has(id)) out.push({ level: 'warn', text: 'לא מסומן כנוכח', slot: i, ids: [id] });
+        else if (allow[sl.post] && !allow[sl.post].has(id)) out.push({ level: 'warn', text: 'לא מצוות המוצב', slot: i, ids: [id] });
         if (sl.post !== KITCHEN && hist[id] && hist[id].prevNight && overlapDaily(sl.s, sl.e, c.nightFrom, c.nightTo) > 0)
           out.push({ level: 'warn', text: 'שמר גם בלילה הקודם', slot: i, ids: [id] });
         if (!allowed(cons[id], sl, c, start)) out.push({ level: 'warn', text: cons[id] && cons[id].dayOnly ? 'מסומן "רק יום"' : 'מחוץ לשעות שהוא זמין', slot: i, ids: [id] });
