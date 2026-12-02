@@ -121,8 +121,9 @@ button.nm.flagbad{border-color:var(--bad);background:var(--bad-bg);color:var(--b
 .rule{font-size:11px;border-radius:999px;padding:0 8px;background:var(--panel);color:var(--ink-2);white-space:nowrap}
 .rule.x{background:var(--bad-bg);color:var(--bad)}
 .tt{display:block;font-size:10px;color:var(--ink-2);line-height:1.1}
-.lrow.s{grid-template-columns:1fr 1fr 150px auto}
-@media (max-width:640px){.lrow.s{grid-template-columns:1fr auto}.lrow.s input[data-k=name]{grid-column:1/-1}.lrow.s input[data-k=note]{grid-column:1/-1}}
+.lrow.s{grid-template-columns:1fr 1fr 150px auto auto}
+.auth{display:flex;gap:8px;flex-wrap:wrap}.auth:empty{display:none}.auth label{font-size:13px;white-space:nowrap}
+@media (max-width:640px){.lrow.s{grid-template-columns:1fr auto auto}.lrow.s input[data-k=name]{grid-column:1/-1}.lrow.s input[data-k=note]{grid-column:1/-1}}
 .trow{display:grid;grid-template-columns:1fr 150px auto;gap:8px;align-items:center}
 .pastebox{background:var(--panel);border-radius:8px;padding:12px;margin-bottom:12px}
 .pastebox ul{margin:4px 0 0;padding-inline-start:20px}
@@ -297,7 +298,7 @@ table.cal th.today{outline:2px solid var(--olive)}
         <button type="button" class="primary" id="t-save">שמור צוותים</button>
       </div>
       <h2>רשימת הלוחמים</h2>
-      <p class="muted">רשימה קבועה. כל יום רק מסמנים מי נמצא. "הוצא" מסתיר לוחם בלי למחוק את ההיסטוריה שלו.</p>
+      <p class="muted">רשימה קבועה. כל יום רק מסמנים מי נמצא. "הוצא" מסתיר לוחם בלי למחוק את ההיסטוריה שלו. וי ליד שם של עמדה (למשל חמ״ל) = מורשה לעמדה שמסומנת "רק מורשים". אחרי סימון — "שמור לוחמים וצוותים".</p>
       <div class="grid-list" id="s-list"></div>
       <h3 style="margin-top:16px">הוספת לוחמים</h3>
       <label style="max-width:240px;margin-bottom:8px">לצוות<select id="s-add-team"></select></label>
@@ -312,7 +313,7 @@ table.cal th.today{outline:2px solid var(--olive)}
     <!-- עמדות -->
     <div class="card" data-panel="posts" hidden>
       <h2>עמדות</h2>
-      <p class="muted">לכל עמדה: כמה שומרים ביום ובלילה (ריק בלילה = כמו ביום), ומתי היא פעילה (ריק = כל היממה). "משמרת" ו"מנוחה אחרי" — לעמדה עם משמרות ארוכות, למשל חמ״ל: 8 שעות משמרת ו-16 מנוחה (ריק = כמו בהגדרות). "מי מאייש": צוות מוצב (שמירות) או פלוגתי — כל מי שנמצא חוץ מצוות כרמל (למשל חמ״ל).</p>
+      <p class="muted">לכל עמדה: כמה שומרים ביום ובלילה (ריק בלילה = כמו ביום), ומתי היא פעילה (ריק = כל היממה). "משמרת" ו"מנוחה אחרי" — לעמדה עם משמרות ארוכות, למשל חמ״ל: 8 שעות משמרת ו-16 מנוחה (ריק = כמו בהגדרות). "מי מאייש": צוות מוצב (שמירות) או פלוגתי — כל מי שנמצא חוץ מצוות כרמל (למשל חמ״ל). "רק מורשים" = רק לוחמים שסימנת להם את העמדה בלשונית "לוחמים".</p>
       <div class="grid-list" id="o-list"></div>
       <div class="actions" style="margin-top:10px">
         <button type="button" id="o-add">+ עמדה</button>
@@ -373,7 +374,7 @@ table.cal th.today{outline:2px solid var(--olive)}
   </div>
 </div>
 
-<script src="scheduler.js?v=12"></script>
+<script src="scheduler.js?v=13"></script>
 <script>
 'use strict';
 const API_URL = 'https://script.google.com/macros/s/AKfycbwubPBm-VSoPr5C7eoI71PT5ykh6QT4lJWXbkmWKYU97vsowKmyLThe_NbyfuS-zILXfg/exec';
@@ -425,7 +426,7 @@ const Demo = (() => {
       const names = ['אורי כהן','נועם לוי','איתי מזרחי','יונתן פרץ','עומר ביטון','דניאל אברהם','אלון פרידמן','רועי שפירא','עידו גולן','מתן אזולאי','יואב חדד','אריאל דהן','שחר בן דוד','תומר קליין','גיא רוזן','ניר אוחיון'];
       x = { teams: ['צוות א׳','צוות ב׳','צוות ג׳','צוות ד׳','מפל״ג','חפ״ק'].map((n,i)=>({id:'t'+(i+1),name:n,rule:'רגיל'})),
             soldiers: names.map((n,i)=>({id:'d'+i,name:n,active:true,team:'t'+(i<14?(i%4)+1:i===14?5:6)})),
-            posts: [{id:'o1',name:'ש.ג',guards:1,nightGuards:2,from:'',to:'',active:true},{id:'o2',name:'עמדה צהובה',guards:1,nightGuards:2,from:'',to:'',active:true},{id:'o3',name:'חמ״ל',guards:1,shiftLen:480,restAfter:960,scope:'פלוגה',from:'',to:'',active:true}],
+            posts: [{id:'o1',name:'ש.ג',guards:1,nightGuards:2,from:'',to:'',active:true},{id:'o2',name:'עמדה דרומית',guards:1,nightGuards:2,from:'',to:'',active:true},{id:'o3',name:'חמ״ל',guards:1,shiftLen:480,restAfter:960,scope:'פלוגה',from:'',to:'',active:true}],
             settings: {}, boards: [] };
     }
     return x;
@@ -612,11 +613,18 @@ const teamShort = t => t ? t.name.replace(/^צוות\s+/, '') : '';
 /** מי מהנוכחים נכנס לסידור (בלי צוותים שמסומנים "לא שומרים") */
 const guarding = () => [...E.present].filter(id => ruleOf(id) !== 'לא שומרים' && !(E.roles.carmel && (teamOf(id) || {}).id === E.roles.carmel));
 /** מי מותר בכל עמדה: שמירות ומטבח — רק צוות המוצב. עמדה "פלוגתית" (חמ״ל) — כל מי שבסידור */
+/** עמדה "רק מורשים" (חמ״ל): רק לוחמים שסומנו לה בלשונית לוחמים */
+const authOf = (sid, pid) => ((D.soldiers.find(x => x.id === sid) || {}).posts || []).includes(pid);
 function allowMap(){
-  if (!E.roles.post) return undefined;
-  const out = guarding().filter(id => (teamOf(id) || {}).id === E.roles.post), o = { [S.KITCHEN]: out };
-  for (const p of activePosts()) if (p.scope !== 'פלוגה') o[p.id] = out;
-  return o;
+  const g = guarding(), o = {};
+  const out = E.roles.post ? g.filter(id => (teamOf(id) || {}).id === E.roles.post) : null;
+  if (out) o[S.KITCHEN] = out;
+  for (const p of activePosts()) {
+    let l = out && p.scope !== 'פלוגה' ? out : null;
+    if (p.only) l = (l || g).filter(id => authOf(id, p.id));
+    if (l) o[p.id] = l;
+  }
+  return Object.keys(o).length ? o : undefined;
 }
 const roleLine = roles => {
   const n = id => (teamById(id) || {}).name;
@@ -932,7 +940,7 @@ function renderEditbar(){
     const freeAt = Math.max(hist[s.id] ? hist[s.id].freeAt - base : -Infinity,
       ...E.slots.filter((o, j) => j !== E.sel.i && o.names.includes(s.id) && o.e <= sl.s).map(o => o.e + (+o.rest || 0)));
     const rest = sl.s - lastEnd;
-    const tag = A && !A.includes(s.id) ? ' (לא מצוות המוצב)' : busy ? ' (שומר בזמן הזה)' : !S.allowed(cons[s.id], sl, set, E.startMin) ? ' (אילוץ / הגעה / עזיבה)' : sl.s < freeAt ? ' (מנוחה אחרי חמ״ל)' : rest < (sl.post === S.KITCHEN ? S.kitchenRest(sl.s, set) : set.minRest) ? (sl.post === S.KITCHEN ? ' (שמר בלילה שלפני)' : ' (מנוחה ' + S.fmtDur(rest) + ')') : '';
+    const tag = A && !A.includes(s.id) ? ((D.posts.find(p => p.id === sl.post) || {}).only && !authOf(s.id, sl.post) ? ' (לא מורשה)' : ' (לא מצוות המוצב)') : busy ? ' (שומר בזמן הזה)' : !S.allowed(cons[s.id], sl, set, E.startMin) ? ' (אילוץ / הגעה / עזיבה)' : sl.s < freeAt ? ' (מנוחה אחרי חמ״ל)' : rest < (sl.post === S.KITCHEN ? S.kitchenRest(sl.s, set) : set.minRest) ? (sl.post === S.KITCHEN ? ' (שמר בלילה שלפני)' : ' (מנוחה ' + S.fmtDur(rest) + ')') : '';
     return {s, tag: tag || (ruleOf(s.id) === 'רק כשחסר' ? ' (רק כשחסר)' : ''), bad: !!tag};
   }).sort((a, b) => a.bad - b.bad);
   $('eb-sel').innerHTML = '<option value="">החלף ב…</option>' + opts.map(o => '<option value="' + esc(o.s.id) + '">' + (o.bad ? '' : '✓ ') + esc(o.s.name) + ' · ' + esc(teamShort(teamById(o.s.team))) + esc(o.tag) + '</option>').join('') +
@@ -1027,7 +1035,7 @@ function drawSoldiers(){
   const keep = $('s-add-team').value;
   $('s-add-team').innerHTML = teamSelect('').replace(/^<select[^>]*>|<\/select>$/g, '');
   if (keep) $('s-add-team').value = keep;
-  const row = (s, act) => '<div class="lrow s" data-id="' + esc(s.id) + '"><input value="' + esc(s.name) + '" data-k="name" aria-label="שם"><input value="' + esc(s.note || '') + '" data-k="note" placeholder="הערה" aria-label="הערה">' + teamSelect(s.team) + '<button type="button" class="small' + (act === 'out' ? ' danger' : '') + '" data-k="' + act + '">' + (act === 'out' ? 'הוצא' : 'החזר') + '</button></div>';
+  const row = (s, act) => '<div class="lrow s" data-id="' + esc(s.id) + '"><input value="' + esc(s.name) + '" data-k="name" aria-label="שם"><input value="' + esc(s.note || '') + '" data-k="note" placeholder="הערה" aria-label="הערה">' + teamSelect(s.team) + '<span class="auth">' + D.posts.filter(p => p.only).map(p => '<label class="inline"><input type="checkbox" data-k="auth" data-p="' + esc(p.id) + '"' + ((s.posts || []).includes(p.id) ? ' checked' : '') + '> ' + esc(p.name) + '</label>').join('') + '</span><button type="button" class="small' + (act === 'out' ? ' danger' : '') + '" data-k="' + act + '">' + (act === 'out' ? 'הוצא' : 'החזר') + '</button></div>';
   const groups = (TL.map(t => ({t, list: on.filter(s => s.team === t.id)})))
     .concat([{t: null, list: on.filter(s => !TL.some(t => t.id === s.team))}]).filter(g => g.list.length);
   $('s-list').innerHTML = on.length ? groups.map(g => '<div class="tgroup"><div class="thead"><h4>' + esc(g.t ? g.t.name || '(צוות בלי שם)' : 'ללא צוות') + '</h4><span class="muted">' + g.list.length + '</span></div><div class="grid-list">' +
@@ -1038,7 +1046,11 @@ function drawSoldiers(){
 function slFind(el){ const r = el.closest('.lrow'); return r && SL.find(s => s.id === r.dataset.id); }
 ['s-list', 's-off'].forEach(id => {
   $(id).addEventListener('input', e => { const s = slFind(e.target); if (s && (e.target.dataset.k === 'name' || e.target.dataset.k === 'note')) s[e.target.dataset.k] = e.target.value; });
-  $(id).addEventListener('change', e => { const s = slFind(e.target); if (s && e.target.dataset.k === 'team') { s.team = e.target.value; drawSoldiers(); } });
+  $(id).addEventListener('change', e => {
+    const s = slFind(e.target); if (!s) return;
+    if (e.target.dataset.k === 'team') { s.team = e.target.value; drawSoldiers(); }
+    if (e.target.dataset.k === 'auth') { const p = e.target.dataset.p, l = (s.posts || []).filter(x => x !== p); if (e.target.checked) l.push(p); s.posts = l; }
+  });
   $(id).addEventListener('click', e => {
     const b = e.target.closest('button[data-k]'); if (!b) return;
     const s = slFind(b); if (!s) return;
@@ -1077,16 +1089,17 @@ function drawPosts(){
     '<label>פעילה משעה<input type="time" data-k="from" value="' + esc(p.from || '') + '"></label>' +
     '<label>עד שעה<input type="time" data-k="to" value="' + esc(p.to || '') + '"></label>' +
     '<label>מי מאייש<select data-k="scope"><option value=""' + (p.scope !== 'פלוגה' ? ' selected' : '') + '>צוות מוצב</option><option value="פלוגה"' + (p.scope === 'פלוגה' ? ' selected' : '') + '>פלוגתי (כולם חוץ מכרמל)</option></select></label>' +
+    '<label class="inline"><input type="checkbox" data-k="only"' + (p.only ? ' checked' : '') + '> רק מורשים</label>' +
     '<label class="inline"><input type="checkbox" data-k="active"' + (p.active !== false ? ' checked' : '') + '> פעילה</label>' +
     '<button type="button" class="small danger" data-k="del">מחק</button></div>').join('') : '<p class="muted">אין עדיין עמדות.</p>';
 }
 $('o-list').addEventListener('input', e => {
   const r = e.target.closest('.prow'), k = e.target.dataset.k; if (!r || !k || k === 'del') return;
   const p = PL[+r.dataset.i];
-  p[k] = k === 'active' ? e.target.checked : (k === 'guards' || k === 'nightGuards') ? (e.target.value === '' ? '' : +e.target.value)
+  p[k] = (k === 'active' || k === 'only') ? e.target.checked : (k === 'guards' || k === 'nightGuards') ? (e.target.value === '' ? '' : +e.target.value)
     : (k === 'shiftLen' || k === 'restAfter') ? (e.target.value === '' ? '' : Math.round(+e.target.value * 60)) : e.target.value;
 });
-$('o-list').addEventListener('change', e => { if (e.target.dataset.k === 'scope') PL[+e.target.closest('.prow').dataset.i].scope = e.target.value; if (e.target.dataset.k === 'active') PL[+e.target.closest('.prow').dataset.i].active = e.target.checked; });
+$('o-list').addEventListener('change', e => { if (e.target.dataset.k === 'scope') PL[+e.target.closest('.prow').dataset.i].scope = e.target.value; if (e.target.dataset.k === 'only') PL[+e.target.closest('.prow').dataset.i].only = e.target.checked; if (e.target.dataset.k === 'active') PL[+e.target.closest('.prow').dataset.i].active = e.target.checked; });
 $('o-list').addEventListener('click', e => {
   const b = e.target.closest('button[data-k=del]'); if (!b) return;
   const i = +b.closest('.prow').dataset.i;
@@ -1097,7 +1110,7 @@ $('o-save').onclick = async () => {
   $('o-save').disabled = true;
   try {
     D.posts = await api('adminSavePosts', CODE, PL.filter(p => String(p.name).trim()));
-    renderPosts(); renderPlan(); toast('נשמר'); note('');
+    renderPosts(); drawSoldiers(); renderPlan(); toast('נשמר'); note('');
   } catch(e){ alert(e.message); }
   finally { $('o-save').disabled = false; }
 };

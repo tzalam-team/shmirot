@@ -162,7 +162,7 @@ console.log('צוות מוצב וצוות כרמל');
   ok(on('hq').length === 3 && on('hq').every(id => pool.includes(id)), 'חמ״ל מכל מי שלא בכרמל');
   ok(!r.warnings.some(w => w.level === 'bad'), 'אין משבצות ריקות או חפיפות');
   const w = S.check({ date: '2026-12-03', slots: [{ s: 600, e: 720, post: 'g1', need: 1, names: ['h0'] }], present: pool, allow });
-  ok(w.some(x => x.text === 'לא מצוות המוצב'), 'אזהרה כששמים בשמירה מישהו שלא מהמוצב');
+  ok(w.some(x => x.text.startsWith('לא מתאים לעמדה')), 'אזהרה כששמים בשמירה מישהו שלא מהמוצב');
 }
 
 console.log(fail ? '\n❌ ' + fail + ' בדיקות נכשלו' : '\n✅ כל הבדיקות עברו');

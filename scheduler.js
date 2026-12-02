@@ -392,7 +392,7 @@
         if (!id) continue;
         (per[id] = per[id] || []).push(i);
         if (!present.has(id)) out.push({ level: 'warn', text: 'לא מסומן כנוכח', slot: i, ids: [id] });
-        else if (allow[sl.post] && !allow[sl.post].has(id)) out.push({ level: 'warn', text: 'לא מצוות המוצב', slot: i, ids: [id] });
+        else if (allow[sl.post] && !allow[sl.post].has(id)) out.push({ level: 'warn', text: 'לא מתאים לעמדה (לא מצוות המוצב / לא מורשה)', slot: i, ids: [id] });
         if (sl.post !== KITCHEN && hist[id] && hist[id].prevNight && overlapDaily(sl.s, sl.e, c.nightFrom, c.nightTo) > 0)
           out.push({ level: 'warn', text: 'שמר גם בלילה הקודם', slot: i, ids: [id] });
         if (!allowed(cons[id], sl, c, start)) out.push({ level: 'warn', text: cons[id] && cons[id].dayOnly ? 'מסומן "רק יום"' : 'מחוץ לשעות שהוא זמין', slot: i, ids: [id] });
