@@ -83,6 +83,18 @@
     return Math.max(c.minRest, t - mid);
   }
 
+  /**
+   * אחרי המטבח (החלטת הסמל 2.12): תורן המטבח שומר באותו ערב רק בשעתיים שלפני חצות (22:00–00:00),
+   * ואז 8 שעות מנוחה (עד 08:00). ke = סוף התורנות.
+   */
+  const K_NIGHT = 120, K_REST = 480;
+  function kitchenAfter(ke) { const mid = Math.ceil(ke / DAY) * DAY; return { ke, wf: Math.max(ke, mid - K_NIGHT), mid, free: mid + K_REST }; }
+  /** 'win' = המשמרת של 22:00–00:00 שמתאימה לו, 'block' = אסור (בין סוף המטבח ל-08:00), null = לא קשור */
+  function kitchenZone(k, sl) {
+    if (!k || sl.s < k.ke || sl.s >= k.free) return null;
+    return sl.s >= k.wf && sl.e <= k.mid ? 'win' : 'block';
+  }
+
   /* ---------- בניית משבצות ---------- */
 
   /**
@@ -187,7 +199,11 @@
           const h = get(id);
           h.lastEnd = Math.max(h.lastEnd, base + sl.e);
           h.freeAt = Math.max(h.freeAt, base + sl.e + (+sl.rest || 0)); // מנוחה ארוכה אחרי עמדה מיוחדת (חמ״ל)
-          if (sl.post === KITCHEN) { if (published) h.kitchen++; } // תורנויות נספרות על כל התקופה, לפי תור
+          if (sl.post === KITCHEN) { // תורנויות נספרות על כל התקופה, לפי תור
+            if (published) h.kitchen++;
+            if (ago === 1) h.kYest = true; // לא תורן מטבח יומיים ברצף
+            h.freeAt = Math.max(h.freeAt, base + kitchenAfter(sl.e).free);
+          }
           else if (ago === 1 && overlapDaily(base + sl.s, base + sl.e, c.nightFrom, c.nightTo) > 0) h.prevNight = true; // שמר בלילה של אתמול
         }
       }
@@ -310,7 +326,7 @@
         sl.names.push(p.id);
         s.busy.push([t.s, t.e]);
         s.freeAt = Math.max(s.freeAt, t.e + (+t.rest || 0));
-        if (t.post === KITCHEN) s.hours += 3;
+        if (t.post === KITCHEN) { s.hours += 3; s.kit = kitchenAfter(t.e); }
         else { s.guards++; s.hours += (t.e - t.s) / 60; s.hard += t.hardMin / 60; s.posts[t.post] = (s.posts[t.post] || 0) + 1; }
       }
       // לופ קבוע: כל משמרת לבא בתור
@@ -351,16 +367,23 @@
               // תורן מטבח: לפי תור (מי שעשה הכי מעט), ולא מי ששמר בלילה שלפני
               const lastK = Math.max(s.lastEnd, ...s.busy.filter(([, b]) => b <= t.s).map(([, b]) => b));
               if (t.s - lastK < kitchenRest(t.s, c) || t.s < s.freeAt) cost += 1000;
+              if (h.kYest) cost += 1000; // היה במטבח אתמול
               cost += 10 * h.kitchen + 2 * h.kitchen / days + noise * 2 * rand() + (reserve.has(id) ? 500 : 0);
               if (cost < pickCost) { pickCost = cost; pick = id; }
               continue;
             }
-            // 1. מנוחה
-            const rest = t.s - Math.max(s.lastEnd, ...s.busy.filter(([, b]) => b <= t.s).map(([, b]) => b));
-            if (rest < c.minRest || t.s < s.freeAt) cost += 1000 + Math.max(c.minRest - rest, s.freeAt - t.s);
-            else cost -= GAP_W * Math.min(rest, 12 * 60) / 60; // עדיפות למי שנח יותר — מפזר את השמירות שווה
-            // 1ב. לא שני לילות ברצף
-            if (t.nightMin && h.prevNight && !(cons[id] && cons[id].nightOnly)) cost += 600; // מי שרק לילה — שומר כל לילה
+            // 0. תורן המטבח של היום: 22:00–00:00 שלו, ואחרי זה מנוחה עד 08:00
+            const kz = kitchenZone(s.kit, t), kWin = kz === 'win' && !s.kitWin;
+            if (kz && !kWin) cost += 3000; // חזק יותר ממנוחה קצרה של מישהו אחר
+            if (kWin) cost -= 40;
+            else {
+              // 1. מנוחה
+              const rest = t.s - Math.max(s.lastEnd, ...s.busy.filter(([, b]) => b <= t.s).map(([, b]) => b));
+              if (rest < c.minRest || t.s < s.freeAt) cost += 1000 + Math.max(c.minRest - rest, s.freeAt - t.s);
+              else cost -= GAP_W * Math.min(rest, 12 * 60) / 60; // עדיפות למי שנח יותר — מפזר את השמירות שווה
+              // 1ב. לא שני לילות ברצף
+              if (t.nightMin && h.prevNight && !(cons[id] && cons[id].nightOnly)) cost += 600; // מי שרק לילה — שומר כל לילה
+            }
             // 2. סך שעות (ממוצע ליום נוכחות, כולל היום)
             cost += 3 * (h.hours + s.hours + dur) / days;
             // 3. שעות קשות
@@ -377,16 +400,18 @@
           }
           if (pick == null) { penalty += 10000; sl.names.push(''); continue; }
           const s = st[pick];
+          const pickWin = t.post !== KITCHEN && kitchenZone(s.kit, t) === 'win' && !s.kitWin;
+          if (pickWin) s.kitWin = true;
           sl.names.push(pick);
           s.busy.push([t.s, t.e]);
           s.freeAt = Math.max(s.freeAt, t.e + (+t.rest || 0));
-          if (t.post === KITCHEN) { s.hours += 3; if (pickCost >= 1000) penalty += pickCost; continue; } // יום תורנות = פחות שמירות
+          if (t.post === KITCHEN) { s.hours += 3; s.kit = kitchenAfter(t.e); if (pickCost >= 1000) penalty += pickCost; continue; } // יום תורנות = פחות שמירות
           s.guards++;
           s.hours += (t.e - t.s) / 60;
           s.hard += t.hardMin / 60;
           s.posts[t.post] = (s.posts[t.post] || 0) + 1;
           if (pickCost >= 1000) penalty += pickCost;
-          if (t.nightMin && H(pick).prevNight && !(cons[pick] && cons[pick].nightOnly)) penalty += 600;
+          if (t.nightMin && !pickWin && H(pick).prevNight && !(cons[pick] && cons[pick].nightOnly)) penalty += 600;
           if (reserve.has(pick)) penalty += 300;
         }
       }
@@ -459,6 +484,8 @@
     const allow = allowSets(input.allow);
     const out = [];
     const per = {};
+    const kitOf = {}; // מי תורן מטבח בלוח הזה
+    for (const sl of input.slots || []) if (sl.post === KITCHEN) for (const id of sl.names || []) if (id) kitOf[id] = kitchenAfter(sl.e);
     (input.slots || []).forEach((sl, i) => {
       const empty = (sl.need || 0) - (sl.names || []).filter(Boolean).length;
       if ((sl.names || []).some(x => !x) || empty > 0) out.push({ level: 'bad', text: 'משבצת ריקה', slot: i, ids: [] });
@@ -467,7 +494,7 @@
         (per[id] = per[id] || []).push(i);
         if (!present.has(id)) out.push({ level: 'warn', text: 'לא מסומן כנוכח', slot: i, ids: [id] });
         else if (allow[sl.post] && !allow[sl.post].has(id)) out.push({ level: 'warn', text: 'לא מתאים לעמדה (לא מצוות המוצב / לא מורשה)', slot: i, ids: [id] });
-        if (sl.post !== KITCHEN && !(cons[id] && cons[id].nightOnly) && hist[id] && hist[id].prevNight && overlapDaily(sl.s, sl.e, c.nightFrom, c.nightTo) > 0)
+        if (sl.post !== KITCHEN && kitchenZone(kitOf[id], sl) !== 'win' && !(cons[id] && cons[id].nightOnly) && hist[id] && hist[id].prevNight && overlapDaily(sl.s, sl.e, c.nightFrom, c.nightTo) > 0)
           out.push({ level: 'warn', text: 'שמר גם בלילה הקודם', slot: i, ids: [id] });
         if (!allowed(cons[id], sl, c, start)) out.push({ level: 'warn', text: cons[id] && cons[id].dayOnly ? 'מסומן "רק יום"' : cons[id] && cons[id].nightOnly ? 'מסומן "רק לילה"' : 'מחוץ לשעות שהוא זמין', slot: i, ids: [id] });
       }
@@ -483,13 +510,21 @@
       const list = per[id].map(i => input.slots[i]).map((sl, j) => ({ sl, i: per[id][j] })).sort((a, b) => a.sl.s - b.sl.s);
       const h = hist[id];
       let prevEnd = h ? h.lastEnd - base : -Infinity, freeAt = h ? h.freeAt - base : -Infinity;
+      let kit = null, kitWin = false;
       for (const { sl, i } of list) {
-        if (sl.s >= prevEnd && sl.s < freeAt) out.push({ level: 'warn', text: 'צריך מנוחה ארוכה אחרי חמ״ל (פנוי מ-' + fmt(freeAt) + ')', slot: i, ids: [id] });
+        const kz = sl.post === KITCHEN ? null : kitchenZone(kit, sl);
+        if (sl.post === KITCHEN && h && h.kYest) out.push({ level: 'warn', text: 'היה תורן מטבח גם אתמול', slot: i, ids: [id] });
+        if (kz === 'win' && !kitWin) { // 22:00–00:00 אחרי המטבח — מותר
+          kitWin = true;
+          if (sl.s < prevEnd && sl.s >= kit.ke) out.push({ level: 'bad', text: 'שומר בשתי עמדות באותו זמן', slot: i, ids: [id] });
+        } else if (kz) out.push({ level: 'warn', text: 'תורן מטבח — אחרי המטבח שומר רק 22:00–00:00, ואז 8 שעות מנוחה', slot: i, ids: [id] });
+        else if (sl.s >= prevEnd && sl.s < freeAt) out.push({ level: 'warn', text: 'צריך מנוחה ארוכה אחרי חמ״ל (פנוי מ-' + fmt(freeAt) + ')', slot: i, ids: [id] });
         else if (sl.s < prevEnd) out.push({ level: 'bad', text: sl.post === KITCHEN ? 'שומר בזמן התורנות' : 'שומר בשתי עמדות באותו זמן', slot: i, ids: [id] });
         else if (sl.post === KITCHEN && sl.s - prevEnd < kitchenRest(sl.s, c)) out.push({ level: 'warn', text: 'שמר אחרי 00:00 בלילה שלפני התורנות', slot: i, ids: [id] });
         else if (sl.s - prevEnd < c.minRest) out.push({ level: 'warn', text: 'מנוחה של ' + fmtDur(sl.s - prevEnd) + ' בלבד', slot: i, ids: [id] });
         prevEnd = Math.max(prevEnd, sl.e);
         freeAt = Math.max(freeAt, sl.e + (+sl.rest || 0));
+        if (sl.post === KITCHEN) kit = kitchenAfter(sl.e);
       }
     }
     return out;
@@ -553,7 +588,7 @@
     return { ids: [...ids], unknown };
   }
 
-  const api = { KITCHEN, kitchenRest, matchNames, DEFAULT_SETTINGS, hm, fmt, fmtDur, dayIndex, addDays, overlapDaily, buildSlots, summarizeHistory, schedule, check, stats, allowed, maxShifts, cfg };
+  const api = { KITCHEN, kitchenRest, matchNames, DEFAULT_SETTINGS, hm, fmt, fmtDur, dayIndex, addDays, overlapDaily, buildSlots, summarizeHistory, schedule, check, stats, allowed, maxShifts, kitchenAfter, kitchenZone, cfg };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Scheduler = api;
 })(typeof self !== 'undefined' ? self : this);

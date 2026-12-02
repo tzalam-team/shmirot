@@ -244,5 +244,36 @@ console.log('48 שעות: יום ועוד יום');
   ok(k[0] !== k[1], 'תורן מטבח שונה בכל יום');
 }
 
+console.log('תורן מטבח: 22:00–00:00 אחרי המטבח, 8 שעות מנוחה, לא יומיים ברצף');
+{
+  const ps = [{ id: 'g1', name: 'ש.ג', guards: 1, nightGuards: 1 }, { id: 'g2', name: 'דרומית', guards: 1, nightGuards: 1 }, { id: 'pt', name: 'פטרול', guards: 1, shiftLen: 120, from: '18:00', to: '06:00' }];
+  const ids = Array.from({ length: 12 }, (_, i) => 'k' + i);
+  const hist = []; let d = '2026-12-03', win = 0, bad = 0, twice = 0, warnK = 0;
+  for (let n = 0; n < 7; n++) {
+    const r = S.schedule({ date: d, present: ids, posts: ps, settings: {}, history: hist, seed: 20 + n, tries: 150 });
+    const k = r.slots.find(x => x.post === S.KITCHEN).names[0];
+    const after = r.slots.filter(x => x.post !== S.KITCHEN && x.names.includes(k) && x.s >= 1200);
+    if (after.length === 1 && after[0].s === 1320 && after[0].e === 1440) win++;
+    bad += after.filter(x => !(x.s === 1320 && x.e === 1440)).length;
+    const y = hist[hist.length - 1];
+    if (y && y.slots.find(x => x.post === S.KITCHEN).names[0] === k) twice++;
+    warnK += r.warnings.filter(w => w.text.includes('תורן מטבח') || w.text.includes('מטבח גם אתמול')).length;
+    hist.push({ date: d, status: 'published', present: ids, slots: r.slots });
+    d = S.addDays(d, 1);
+  }
+  ok(win === 7, 'תורן המטבח שומר 22:00–00:00 בערב של התורנות (' + win + '/7)');
+  ok(bad === 0, 'ואחרי זה לא שומר עד 08:00 (' + bad + ')');
+  ok(twice === 0, 'אף אחד לא תורן מטבח יומיים ברצף');
+  ok(warnK === 0, 'בלי אזהרות מטבח בסידור האוטומטי');
+  // check: שמירה בלילה אחרי המטבח (לא 22–00) — אזהרה; 22–00 — בלי אזהרת מנוחה
+  const K = { s: 480, e: 1200, post: S.KITCHEN, need: 1, names: ['k0'] };
+  const w1 = S.check({ date: '2026-12-03', present: ids, slots: [K, { s: 1320, e: 1440, post: 'g1', need: 1, names: ['k0'] }] });
+  ok(!w1.length, '22:00–00:00 אחרי המטבח — בלי אזהרות');
+  const w2 = S.check({ date: '2026-12-03', present: ids, slots: [K, { s: 1560, e: 1680, post: 'g1', need: 1, names: ['k0'] }] });
+  ok(w2.some(w => w.text.includes('8 שעות מנוחה')), 'שמירה ב-02:00 אחרי המטבח — אזהרה');
+  const w3 = S.check({ date: '2026-12-04', present: ids, history: [{ date: '2026-12-03', status: 'published', slots: [K] }], slots: [Object.assign({}, K)] });
+  ok(w3.some(w => w.text === 'היה תורן מטבח גם אתמול'), 'אזהרה על מטבח יומיים ברצף');
+}
+
 console.log(fail ? '\n❌ ' + fail + ' בדיקות נכשלו' : '\n✅ כל הבדיקות עברו');
 process.exit(fail ? 1 : 0);

@@ -418,7 +418,7 @@ table.cal th.today{outline:2px solid var(--olive)}
         <label>מרווח הגעה / עזיבה<select id="g-moveBuffer"></select></label>
         <label>שעת הגעה ביום "הגעה" בלו״ז<input type="time" id="g-arriveTime" step="900"></label>
       </div>
-      <p class="muted">"שעות קשות" הן השעות שמתחלקות בהכי הרבה הקפדה, כדי שלא אותו אחד יקבל תמיד 02:00. אף אחד לא שומר שני לילות ברצף. תורן מטבח נבחר לפי תור, לא שומר בזמן התורנות ולא שומר בלילה שלפני.</p>
+      <p class="muted">"שעות קשות" הן השעות שמתחלקות בהכי הרבה הקפדה, כדי שלא אותו אחד יקבל תמיד 02:00. אף אחד לא שומר שני לילות ברצף. תורן מטבח נבחר לפי תור (לא יומיים ברצף), לא שומר בזמן התורנות, בלילה שלפני שומר רק עד 00:00, ובערב שאחרי שומר 22:00–00:00 ואז 8 שעות מנוחה.</p>
       <div class="actions"><button type="button" class="primary" id="g-save">שמור</button></div>
       <p class="muted" id="g-sheet"></p>
     </div>
@@ -434,7 +434,7 @@ table.cal th.today{outline:2px solid var(--olive)}
   </div>
 </div>
 
-<script src="scheduler.js?v=20"></script>
+<script src="scheduler.js?v=22"></script>
 <script>
 'use strict';
 const API_URL = 'https://script.google.com/macros/s/AKfycbwubPBm-VSoPr5C7eoI71PT5ykh6QT4lJWXbkmWKYU97vsowKmyLThe_NbyfuS-zILXfg/exec';
