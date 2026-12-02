@@ -346,6 +346,7 @@ table.cal th.today{outline:2px solid var(--olive)}
         <p class="muted" style="margin:0 0 6px">לכל לוחם: מתי הוא שומר וכמה מנוחה יש לו בין שמירה לשמירה. <span class="gap short">אדום</span> = פחות מהמנוחה המינימלית, <span class="gap mid">צהוב</span> = עד שעתיים מעליה.</p>
         <div class="tablebox"><table id="tm-sum"></table></div>
         <div id="tm-saved" style="margin-top:14px;background:var(--ok-bg);color:var(--ok);border-radius:8px;padding:8px 12px"></div>
+        <div id="tm-nextfix" hidden style="margin-top:10px;background:var(--warn-bg);color:var(--warn);border-radius:8px;padding:8px 12px"></div>
         <div class="actions" style="margin-top:10px">
           <button type="button" class="primary" id="tm-next">➡️ לסדר את היום הבא</button>
           <button type="button" class="primary" id="tm-copy">📋 העתק לוואטסאפ</button>
@@ -444,7 +445,7 @@ table.cal th.today{outline:2px solid var(--olive)}
   </div>
 </div>
 
-<script src="scheduler.js?v=27"></script>
+<script src="scheduler.js?v=28"></script>
 <script>
 'use strict';
 const API_URL = 'https://script.google.com/macros/s/AKfycbwubPBm-VSoPr5C7eoI71PT5ykh6QT4lJWXbkmWKYU97vsowKmyLThe_NbyfuS-zILXfg/exec';
@@ -1202,12 +1203,32 @@ function tmSaveBoard(){
   if (TM.slots.length || TM.pins.length || Object.keys(TM.cons).length) all.push({ date: TM.date, team: TM.team, startMin: TM.start, present: [...TM.present], posts: [...TM.posts], slots: TM.slots, cons: TM.cons, pins: TM.pins, bans: TM.bans, status: 'published' });
   TM.savedAt = new Date();
   LS.set(TM_KEY, JSON.stringify(all.filter(b => b.date >= S.addDays(TM.date, -30)).sort((a, b) => a.date < b.date ? -1 : 1)));
+  tmRecheck(S.addDays(TM.date, 1));
+}
+/** אחרי שינוי ביום מסוים: מתקן במחר רק את מי שכבר לא עומד בכללים (מנוחה / מטבח) מול היום */
+function tmRecheck(date){
+  const all = tmBoards(), nb = all.find(b => b.date === date && b.team === TM.team && (b.slots || []).length);
+  if (!nb) return;
+  const r = S.repair({ date, startMin: nb.startMin, slots: nb.slots, present: nb.present || [], constraints: nb.cons || {},
+    settings: Object.assign({}, D.settings, { kitchenCount: (nb.posts || []).includes(S.KITCHEN) ? Math.max(1, +(D.settings || {}).kitchenCount || 1) : 0 }),
+    history: all.filter(b => b.team === TM.team && b.date < date), pins: (nb.pins || []).filter(p => (nb.present || []).includes(p.id)), bans: nb.bans || [],
+    next: all.find(b => b.date === S.addDays(date, 1) && b.team === TM.team), recheck: true });
+  if (!r.changes.length && !r.kept.length) return;
+  nb.slots = r.slots;
+  LS.set(TM_KEY, JSON.stringify(all));
+  const lines = r.changes.filter(c => c.to).map(c => nameOf(c.to) + ' נכנס ל' + postNameOf(r.slots[c.i].post) + ' ' + S.fmt(r.slots[c.i].s) + (c.from ? ' (במקום ' + nameOf(c.from) + ')' : ''));
+  const empty = r.unfilled.map(i => postNameOf(r.slots[i].post) + ' ' + S.fmt(r.slots[i].s));
+  const m = '🔄 עודכן גם ' + dayLabel(date) + ' כדי שתהיה מנוחה מספיקה: ' + (lines.join(' · ') || '') + (empty.length ? (lines.length ? ' · ' : '') + 'נשאר ריק (אין מחליף): ' + empty.join(', ') : '') + (r.kept.length ? (lines.length || empty.length ? ' · ' : '') + 'אין מחליף פנוי, נשאר עם מנוחה קצרה: ' + r.kept.map(i => r.slots[i].names.map(nameOf).join(', ') + ' ב' + postNameOf(r.slots[i].post) + ' ' + S.fmt(r.slots[i].s)).join(', ') + ' — אפשר להחליף ידנית' : '');
+  const box = $('tm-nextfix'); box.textContent = m; box.hidden = false;
+  setTimeout(() => toast(m), 2400);
 }
 const tmHistory = () => tmBoards().filter(b => b.team === TM.team && b.date < TM.date);
 const tmTeamSoldiers = () => activeSoldiers().filter(s => s.team === TM.team);
 /** ברירת מחדל: שמירות ומטבח — בלי חמ״ל ובלי עמדות פלוגתיות */
 const tmDefaultPosts = () => [S.KITCHEN].concat(activePosts().filter(p => !p.only && p.scope !== 'פלוגה' && !/חמ/.test(p.name)).map(p => p.id));
 function tmOpen(date){
+  if ($('tm-nextfix')) $('tm-nextfix').hidden = true;
+  tmRecheck(date); // לוח שכבר קיים: מתאים אותו למה שקרה ביום שלפניו
   const saved = tmBoards().find(b => b.date === date && b.team === TM.team);
   let posts; try { posts = JSON.parse(LS.get('shmirot-team-posts') || 'null'); } catch(e){}
   TM.date = date;

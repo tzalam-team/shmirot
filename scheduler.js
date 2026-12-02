@@ -527,6 +527,17 @@
       }
     }
 
+    // recheck: הלוח הזה מול הימים שלפניו (אחרי שינוי ביום הקודם) — משחררים רק מי שכבר לא עומד בכללים
+    if (input.recheck) slots.forEach((sl, i) => sl.names.forEach(id => {
+      const h = id && hist[id];
+      if (!h || isFixed(i, id)) return;
+      const le = h.lastEnd - base, fa = h.freeAt - base, kit = sl.post === KITCHEN;
+      if (sl.s < fa || sl.s - le < (kit ? kitchenRest(sl.s, c) : c.minRest) || (kit && h.kYest)) {
+        take(i, id); queue.add(i);
+        freedBy[i] = id; // אין מחליף בכלל — עדיף שיישאר (עם אזהרה) מאשר עמדה ריקה
+      }
+    }));
+
     // האם לוחם יכול להיכנס למשבצת i בלי לשבור כלל (מתעלם מהמשבצת skip)
     function feasible(id, i, skip) {
       const sl = slots[i];

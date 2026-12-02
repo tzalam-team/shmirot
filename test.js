@@ -315,5 +315,21 @@ console.log('תיקון מקומי אחרי שינוי ידני');
   ok(!r3.slots.find(y => y.post === 'g1' && y.s === 600).names.includes(who), '"סדר מחדש" לא מחזיר את מי שהורד');
 }
 
+console.log('\nמחר מתעדכן אחרי שינוי היום (recheck):');
+{
+  const ps = [{ id: 'g1', name: 'a', guards: 1 }, { id: 'g2', name: 'b', guards: 1 }];
+  const ids = Array.from({ length: 12 }, (_, i) => 'r' + i);
+  const b1 = S.schedule({ date: '2026-12-03', startMin: 480, present: ids, posts: ps, settings: {}, history: [], tries: 50 });
+  const B1 = { date: '2026-12-03', slots: b1.slots, present: ids };
+  const b2 = S.schedule({ date: '2026-12-04', startMin: 480, present: ids, posts: ps, settings: {}, history: [B1], tries: 50 });
+  const r0 = S.repair({ date: '2026-12-04', startMin: 480, slots: b2.slots, present: ids, settings: {}, history: [B1], recheck: true });
+  ok(r0.changes.length === 0, 'לוח תקין — מחר לא משתנה');
+  const f2 = b2.slots.filter(x => x.post !== S.KITCHEN).sort((a, b) => a.s - b.s)[0], who = f2.names[0];
+  b1.slots.filter(x => x.post !== S.KITCHEN).sort((a, b) => b.e - a.e)[0].names[0] = who;
+  const r = S.repair({ date: '2026-12-04', startMin: 480, slots: b2.slots, present: ids, settings: {}, history: [B1], recheck: true });
+  ok(!r.slots.find(x => x.post === f2.post && x.s === f2.s).names.includes(who), 'מי ששם לסוף הלילה היום — יורד מהשמירה הראשונה מחר');
+  ok(r.changes.filter(c => c.from).length === 1 && !r.unfilled.length, 'רק המשמרת הזו הוחלפה, שום דבר לא נשאר ריק');
+}
+
 console.log(fail ? '\n❌ ' + fail + ' בדיקות נכשלו' : '\n✅ כל הבדיקות עברו');
 process.exit(fail ? 1 : 0);
