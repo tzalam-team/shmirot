@@ -280,7 +280,7 @@ table.cal th.today{outline:2px solid var(--olive)}
       </div>
 
       <div id="p-editor" hidden>
-        <p class="muted" style="margin:0 0 8px">לחץ על שם: <b>➖ הורד</b> = מוציאים אותו והאתר מכניס מחליף. <b>החלף ב…</b> = שמים מישהו אחר (ננעל 🔒). אחרי כל שינוי האתר מתקן <b>רק</b> את מה שנפגע — מה שהשתנה מסומן בירוק. לחיצה על שם שני מחליפה ביניהם.</p>
+        <p class="muted" style="margin:0 0 8px">לחץ על שם: <b>➖ הורד</b> = מוציאים אותו והאתר מכניס מחליף. <b>החלף ב…</b> = שמים מישהו אחר — כשמסומן "גם בכל השמירות שאחרי", השניים מתחלפים גם בכל השמירות שלהם בהמשך. אחרי כל שינוי האתר מתקן <b>רק</b> את מה שנפגע — מה שהשתנה מסומן בירוק. לחיצה על שם שני מחליפה ביניהם.</p>
         <div id="p-board"></div>
         <div class="warns" id="p-warns" style="margin-top:10px"></div>
         <h3 style="margin-top:16px">סיכום היום</h3>
@@ -328,11 +328,12 @@ table.cal th.today{outline:2px solid var(--olive)}
         <span class="muted" id="tm-msg"></span>
       </div>
       <div id="tm-out" hidden>
-        <p class="muted" style="margin:0 0 8px">לחץ על שם: <b>➖ הורד</b> = מוציאים אותו מהשמירה והאתר מכניס מחליף. <b>החלף ב…</b> = שמים מישהו אחר (הוא ננעל 🔒). אחרי כל שינוי האתר מתקן <b>רק</b> את מה שנפגע (מנוחה, חפיפה, מטבח) ולא מסדר הכל מחדש — מה שהשתנה מסומן בירוק. לחיצה על שם שני מחליפה ביניהם.</p>
+        <p class="muted" style="margin:0 0 8px">לחץ על שם: <b>➖ הורד</b> = מוציאים אותו מהשמירה והאתר מכניס מחליף. <b>החלף ב…</b> = שמים מישהו אחר — כשמסומן "גם בכל השמירות שאחרי", השניים מתחלפים גם בכל השמירות שלהם בהמשך. אחרי כל שינוי האתר מתקן <b>רק</b> את מה שנפגע (מנוחה, חפיפה, מטבח) ולא מסדר הכל מחדש — מה שהשתנה מסומן בירוק. לחיצה על שם שני מחליפה ביניהם.</p>
         <div class="chips" id="tm-bans" style="margin-bottom:8px"></div>
         <div class="row" id="tm-edit" hidden style="margin-bottom:8px;align-items:center">
           <span id="tm-what" style="flex:1;min-width:160px"></span>
           <select id="tm-sel" style="max-width:240px"></select>
+          <label class="inline"><input type="checkbox" id="tm-all-later" checked> גם בכל השמירות שאחרי</label>
           <button type="button" class="small" id="tm-remove">➖ הורד מהשמירה</button>
           <button type="button" class="small" id="tm-fill">🪄 מלא אוטומטית</button>
           <button type="button" class="small" id="tm-lock">🔒 נעל</button>
@@ -433,6 +434,7 @@ table.cal th.today{outline:2px solid var(--olive)}
   <div class="wrap">
     <span id="eb-what"></span>
     <select id="eb-sel"></select>
+    <label class="inline"><input type="checkbox" id="eb-all" checked> גם בכל השמירות שאחרי</label>
     <button type="button" class="small" id="eb-remove">➖ הורד</button>
     <button type="button" class="small" id="eb-fill">🪄 מלא</button>
     <button type="button" class="small" id="eb-lock">🔒 נעל</button>
@@ -440,7 +442,7 @@ table.cal th.today{outline:2px solid var(--olive)}
   </div>
 </div>
 
-<script src="scheduler.js?v=25"></script>
+<script src="scheduler.js?v=26"></script>
 <script>
 'use strict';
 const API_URL = 'https://script.google.com/macros/s/AKfycbwubPBm-VSoPr5C7eoI71PT5ykh6QT4lJWXbkmWKYU97vsowKmyLThe_NbyfuS-zILXfg/exec';
@@ -957,7 +959,7 @@ $('p-start').onchange = e => { const m = S.hm(e.target.value); if (m != null) { 
 $('p-gen').onclick = () => {
   if (!activePosts().length) { toast('אין עמדות. הוסף בלשונית "עמדות"'); return; }
   if (!guarding().length) { toast('לא סומן אף לוחם שנכנס לסידור'); return; }
-  if (E.slots.length && !confirm('לסדר מחדש? הסידור הנוכחי יוחלף.' + (E.pins.length ? ' השיבוצים הנעולים (🔒) יישארו.' : ' (שינויים ידניים יימחקו — כדי לשמור משהו, נעל אותו 🔒)'))) return;
+  if (E.slots.length && !ask('לסדר מחדש? הסידור הנוכחי יוחלף.' + (E.pins.length ? ' השיבוצים הנעולים (🔒) יישארו.' : ' (שינויים ידניים יימחקו — כדי לשמור משהו, נעל אותו 🔒)'))) return;
   $('p-gen').disabled = true; $('p-gen-msg').textContent = 'מסדר…';
   setTimeout(() => {
     const res = S.schedule({
@@ -1044,11 +1046,18 @@ function renderDaySummary(){
  * אחרי החלפה בין x ל-y: שואלים אם להחליף ביניהם גם בכל השמירות שמתחילות אחרי `after`.
  * skip = המשבצות שכבר הוחלפו. pinOf/repin = כדי שנעילות יעברו עם השם.
  */
-function askSwapLater(slots, after, x, y, skip, pinOf, repin){
+/** כשדפדפן חוסם חלונות שאלה (למשל אתר שנפתח מתוך וואטסאפ) confirm מחזיר מיד "לא". לפעולות לא הרסניות — ממשיכים */
+function ask(msg){
+  const t = Date.now(), r = confirm(msg);
+  if (!r && Date.now() - t < 60) { toast('הדפדפן לא מציג שאלות — ממשיך. עדיף לפתוח את האתר בכרום / ספארי'); return true; }
+  return r;
+}
+/** מחליף בין x ל-y גם בכל השמירות שאחרי (לפי תיבת הסימון "גם בכל השמירות שאחרי") */
+function askSwapLater(slots, after, x, y, skip, pinOf, repin, all){
   if (!x || !y || x === y) return [];
   const later = slots.map((sl, j) => ({sl, j})).filter(({sl, j}) => !skip.includes(j) && sl.s > after && sl.names.some(n => n === x || n === y));
   if (!later.length) return [];
-  if (!confirm('להחליף בין ' + nameOf(x) + ' ל-' + nameOf(y) + ' גם בכל השמירות שאחרי ' + S.fmt(after) + ' (' + later.length + ')?\n\nאישור = בכל הפעמים\nביטול = רק הפעם הזאת')) return [];
+  if (!all) return [];
   for (const {sl} of later) sl.names.forEach((n, k) => {
     if (n !== x && n !== y) return;
     const p = pinOf(sl, n);
@@ -1068,7 +1077,7 @@ $('p-board').addEventListener('click', e => {
     const pa = pinOf(a, x), pc = pinOf(c, y);
     a.names[E.sel.k] = y; c.names[k] = x;
     repin(pa, y); repin(pc, x);
-    const more = askSwapLater(E.slots, Math.min(a.s, c.s), x, y, [E.sel.i, i], pinOf, repin);
+    const more = askSwapLater(E.slots, Math.min(a.s, c.s), x, y, [E.sel.i, i], pinOf, repin, $('eb-all').checked);
     const fixed = [E.sel.i, i].concat(more).flatMap(j => [x, y].filter(Boolean).filter(id => E.slots[j].names.includes(id)).map(id => ({i: j, id})));
     E.bans = E.bans.filter(b => !((b.id === x && b.post === c.post && b.s === c.s) || (b.id === y && b.post === a.post && b.s === a.s)));
     E.sel = null; planFix({changed: [x, y].filter(Boolean), fixed});
@@ -1112,10 +1121,9 @@ $('eb-sel').onchange = e => {
   repin(pin, sl.names[E.sel.k]);
   const i = E.sel.i; E.sel = null;
   if (v === '__empty') { E.chg = null; E.dirty = true; planStatus(); renderPins(); renderBoardEditor(); return; }
-  // מי שהסמל שם בעצמו — ננעל, והאתר מתקן רק סביבו
+  // האתר מתקן רק סביב מה שהסמל שם (בלי לנעול — לנעילה יש כפתור 🔒)
   E.bans = E.bans.filter(b => !(b.id === v && b.post === sl.post && b.s === sl.s));
-  if (!pinOf(sl, v)) E.pins.push({post: sl.post, s: sl.s, id: v});
-  const more = askSwapLater(E.slots, sl.s, old, v, [i], pinOf, repin);
+  const more = askSwapLater(E.slots, sl.s, old, v, [i], pinOf, repin, $('eb-all').checked);
   planFix({changed: [v, old].filter(Boolean), fixed: [{i, id: v}].concat(more.flatMap(j => [old, v].filter(Boolean).filter(id => E.slots[j].names.includes(id)).map(id => ({i: j, id}))))});
 };
 $('eb-remove').onclick = () => {
@@ -1356,7 +1364,7 @@ $('tm-none').onclick = () => { TM.present.clear(); renderTeam(); };
 $('tm-gen').onclick = () => {
   if (!TM.present.size) { toast('לא סומן אף לוחם'); return; }
   if (!tmPostList().length && !TM.posts.has(S.KITCHEN)) { toast('לא נבחרה אף עמדה'); return; }
-  if (TM.slots.length && !confirm('לסדר מחדש? הסידור הנוכחי יוחלף.')) return;
+  if (TM.slots.length && !ask('לסדר מחדש? הסידור הנוכחי יוחלף.')) return;
   $('tm-gen').disabled = true; $('tm-msg').textContent = 'מסדר…';
   setTimeout(() => {
     tmRun();
@@ -1375,7 +1383,7 @@ $('tm-gen2').onclick = () => {
   if (!TM.present.size) { toast('לא סומן אף לוחם'); return; }
   if (!tmPostList().length && !TM.posts.has(S.KITCHEN)) { toast('לא נבחרה אף עמדה'); return; }
   const d1 = TM.date, d2 = S.addDays(d1, 1);
-  if ((TM.slots.length || tmBoardOf(d2)) && !confirm('לסדר את ' + dayLabel(d1) + ' ואת ' + dayLabel(d2) + '? סידורים קיימים של הימים האלה יוחלפו.')) return;
+  if ((TM.slots.length || tmBoardOf(d2)) && !ask('לסדר את ' + dayLabel(d1) + ' ואת ' + dayLabel(d2) + '? סידורים קיימים של הימים האלה יוחלפו.')) return;
   $('tm-gen2').disabled = $('tm-gen').disabled = true; $('tm-msg').textContent = 'מסדר 48 שעות…';
   setTimeout(() => {
     tmRun();
@@ -1406,7 +1414,7 @@ $('tm-board').addEventListener('click', e => {
     const a = TM.slots[TM.sel.i], c = TM.slots[i], x = a.names[TM.sel.k] || '', y = c.names[k] || '';
     const pa = tmPinOf(a, x), pc = tmPinOf(c, y);
     a.names[TM.sel.k] = y; c.names[k] = x; tmRepin(pa, y); tmRepin(pc, x);
-    const more = askSwapLater(TM.slots, Math.min(a.s, c.s), x, y, [TM.sel.i, i], tmPinOf, tmRepin);
+    const more = askSwapLater(TM.slots, Math.min(a.s, c.s), x, y, [TM.sel.i, i], tmPinOf, tmRepin, $('tm-all-later').checked);
     const fixed = [TM.sel.i, i].concat(more).flatMap(j => [x, y].filter(Boolean).filter(id => TM.slots[j].names.includes(id)).map(id => ({i: j, id})));
     tmUnban(x, c); tmUnban(y, a);
     TM.sel = null; tmFix({changed: [x, y].filter(Boolean), fixed}); return;
@@ -1420,10 +1428,9 @@ $('tm-sel').onchange = e => {
   tmRepin(pin, sl.names[TM.sel.k]);
   TM.sel = null;
   if (v === '__empty') { TM.chg = null; tmSaveBoard(); tmRenderPins(); renderTeamBoard(); return; }
-  // מי שהסמל שם בעצמו — ננעל, והאתר מתקן סביבו
+  // האתר מתקן רק סביב מה שהסמל שם (בלי לנעול — לנעילה יש כפתור 🔒)
   tmUnban(v, sl);
-  if (!tmPinOf(sl, v)) TM.pins.push({post: sl.post, s: sl.s, id: v});
-  const more = askSwapLater(TM.slots, sl.s, old, v, [i], tmPinOf, tmRepin);
+  const more = askSwapLater(TM.slots, sl.s, old, v, [i], tmPinOf, tmRepin, $('tm-all-later').checked);
   const fixed = [{i, id: v}].concat(more.flatMap(j => [old, v].filter(Boolean).filter(id => TM.slots[j].names.includes(id)).map(id => ({i: j, id}))));
   tmFix({changed: [v, old].filter(Boolean), fixed});
 };
