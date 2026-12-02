@@ -345,7 +345,9 @@ table.cal th.today{outline:2px solid var(--olive)}
         <h3 style="margin-top:16px">סיכום ומנוחות</h3>
         <p class="muted" style="margin:0 0 6px">לכל לוחם: מתי הוא שומר וכמה מנוחה יש לו בין שמירה לשמירה. <span class="gap short">אדום</span> = פחות מהמנוחה המינימלית, <span class="gap mid">צהוב</span> = עד שעתיים מעליה.</p>
         <div class="tablebox"><table id="tm-sum"></table></div>
-        <div class="actions" style="margin-top:14px">
+        <div id="tm-saved" style="margin-top:14px;background:var(--ok-bg);color:var(--ok);border-radius:8px;padding:8px 12px"></div>
+        <div class="actions" style="margin-top:10px">
+          <button type="button" class="primary" id="tm-next">➡️ לסדר את היום הבא</button>
           <button type="button" class="primary" id="tm-copy">📋 העתק לוואטסאפ</button>
           <button type="button" id="tm-copy2" hidden>📋 העתק את שני הימים (48 שעות)</button>
           <button type="button" class="danger" id="tm-del">מחק את הסידור של היום הזה</button>
@@ -442,7 +444,7 @@ table.cal th.today{outline:2px solid var(--olive)}
   </div>
 </div>
 
-<script src="scheduler.js?v=26"></script>
+<script src="scheduler.js?v=27"></script>
 <script>
 'use strict';
 const API_URL = 'https://script.google.com/macros/s/AKfycbwubPBm-VSoPr5C7eoI71PT5ykh6QT4lJWXbkmWKYU97vsowKmyLThe_NbyfuS-zILXfg/exec';
@@ -1198,6 +1200,7 @@ const tmBoards = () => { try { return JSON.parse(LS.get(TM_KEY) || '[]'); } catc
 function tmSaveBoard(){
   const all = tmBoards().filter(b => !(b.date === TM.date && b.team === TM.team));
   if (TM.slots.length || TM.pins.length || Object.keys(TM.cons).length) all.push({ date: TM.date, team: TM.team, startMin: TM.start, present: [...TM.present], posts: [...TM.posts], slots: TM.slots, cons: TM.cons, pins: TM.pins, bans: TM.bans, status: 'published' });
+  TM.savedAt = new Date();
   LS.set(TM_KEY, JSON.stringify(all.filter(b => b.date >= S.addDays(TM.date, -30)).sort((a, b) => a.date < b.date ? -1 : 1)));
 }
 const tmHistory = () => tmBoards().filter(b => b.team === TM.team && b.date < TM.date);
@@ -1305,6 +1308,10 @@ function renderTeamBoard(){
     '<b style="padding:0 6px">' + esc(dayLabel(TM.date)) + '</b>' +
     (nb ? '<button type="button" class="small" data-go="' + nb.date + '">' + esc(dayLabel(nb.date)) + ' ←</button>' : '');
   $('tm-copy2').hidden = !tmPair();
+  const nd = S.addDays(TM.date, 1);
+  $('tm-saved').innerHTML = '💾 <b>נשמר אוטומטית</b> במכשיר הזה' + (TM.savedAt ? ' (' + TM.savedAt.toTimeString().slice(0, 5) + ')' : '') + '. כל שינוי שאתה עושה נשמר מיד — <b>מה שרואים בלוח זה הסידור הסופי</b>. ' +
+    dayLabel(nd) + ' ימשיך ממנו (מנוחה, לילה קודם, תורנות מטבח, הוגנות).';
+  $('tm-next').textContent = tmBoardOf(nd) ? '➡️ ל' + dayLabel(nd) + ' (כבר מסודר)' : '➡️ לסדר את ' + dayLabel(nd);
   $('tm-bans').innerHTML = TM.bans.map((b, i) => '<span class="pin">⛔ ' + esc(nameOf(b.id)) + ' לא ב' + esc(postNameOf(b.post)) + ' ' + S.fmt(b.s) + '<button type="button" data-unban="' + i + '" aria-label="בטל">✕</button></span>').join('');
   const W = tmWarnings(), flag = {};
   W.forEach(w => (w.ids.length ? w.ids : ['']).forEach(id => { const k = w.slot + '|' + id; flag[k] = flag[k] === 'bad' || w.level === 'bad' ? 'bad' : 'warn'; }));
@@ -1467,6 +1474,7 @@ function tmFix(o){
   else toast(lines.length ? '✅ תוקן: ' + lines.join(' · ') : '✅ אין צורך בשינויים נוספים');
 }
 $('tm-cancel').onclick = () => { TM.sel = null; renderTeamBoard(); };
+$('tm-next').onclick = () => { tmOpen(S.addDays(TM.date, 1)); renderTeam(); $('tm-gen').scrollIntoView({behavior: 'smooth', block: 'center'}); };
 $('tm-copy').onclick = () => copy(boardText({date: TM.date, slots: TM.slots}, withK(D.posts), nameOf, {post: TM.team}));
 $('tm-del').onclick = () => { if (!confirm('למחוק את הסידור של ' + dayLabel(TM.date) + ' מהמכשיר?')) return; TM.slots = []; tmSaveBoard(); renderTeamBoard(); };
 
