@@ -298,7 +298,7 @@ table.cal th.today{outline:2px solid var(--olive)}
         <button type="button" class="primary" id="t-save">שמור צוותים</button>
       </div>
       <h2>רשימת הלוחמים</h2>
-      <p class="muted">רשימה קבועה. כל יום רק מסמנים מי נמצא. "הוצא" מסתיר לוחם בלי למחוק את ההיסטוריה שלו. וי ליד שם של עמדה (למשל חמ״ל) = מורשה לעמדה שמסומנת "רק מורשים". אחרי סימון — "שמור לוחמים וצוותים".</p>
+      <p class="muted">רשימה קבועה. כל יום רק מסמנים מי נמצא. "הוצא" מסתיר לוחם בלי למחוק את ההיסטוריה שלו. וי ליד שם של עמדה (למשל חמ״ל) = הלוחם בלופ הקבוע של העמדה (חמליסט), ולא שומר בשום דבר אחר. אחרי סימון — "שמור לוחמים וצוותים".</p>
       <div class="grid-list" id="s-list"></div>
       <h3 style="margin-top:16px">הוספת לוחמים</h3>
       <label style="max-width:240px;margin-bottom:8px">לצוות<select id="s-add-team"></select></label>
@@ -313,7 +313,7 @@ table.cal th.today{outline:2px solid var(--olive)}
     <!-- עמדות -->
     <div class="card" data-panel="posts" hidden>
       <h2>עמדות</h2>
-      <p class="muted">לכל עמדה: כמה שומרים ביום ובלילה (ריק בלילה = כמו ביום), ומתי היא פעילה (ריק = כל היממה). "משמרת" ו"מנוחה אחרי" — לעמדה עם משמרות ארוכות, למשל חמ״ל: 8 שעות משמרת ו-16 מנוחה (ריק = כמו בהגדרות). "מי מאייש": צוות מוצב (שמירות) או פלוגתי — כל מי שנמצא חוץ מצוות כרמל (למשל חמ״ל). "רק מורשים" = רק לוחמים שסימנת להם את העמדה בלשונית "לוחמים".</p>
+      <p class="muted">לכל עמדה: כמה שומרים ביום ובלילה (ריק בלילה = כמו ביום), ומתי היא פעילה (ריק = כל היממה). "משמרת" ו"מנוחה אחרי" — לעמדה עם משמרות ארוכות, למשל חמ״ל: 8 שעות משמרת ו-16 מנוחה (ריק = כמו בהגדרות). "מי מאייש": צוות מוצב (שמירות) או פלוגתי — כל מי שנמצא חוץ מצוות כרמל (למשל חמ״ל). "רק מורשים, בלופ קבוע" = רק לוחמים שסימנת להם את העמדה בלשונית "לוחמים" (למשל 4 חמליסטים). הם עוברים במשמרות לפי הסדר, ממשיכים מהלוח של אתמול, ולא שומרים ולא תורנים בשום דבר אחר.</p>
       <div class="grid-list" id="o-list"></div>
       <div class="actions" style="margin-top:10px">
         <button type="button" id="o-add">+ עמדה</button>
@@ -374,7 +374,7 @@ table.cal th.today{outline:2px solid var(--olive)}
   </div>
 </div>
 
-<script src="scheduler.js?v=13"></script>
+<script src="scheduler.js?v=14"></script>
 <script>
 'use strict';
 const API_URL = 'https://script.google.com/macros/s/AKfycbwubPBm-VSoPr5C7eoI71PT5ykh6QT4lJWXbkmWKYU97vsowKmyLThe_NbyfuS-zILXfg/exec';
@@ -613,18 +613,22 @@ const teamShort = t => t ? t.name.replace(/^צוות\s+/, '') : '';
 /** מי מהנוכחים נכנס לסידור (בלי צוותים שמסומנים "לא שומרים") */
 const guarding = () => [...E.present].filter(id => ruleOf(id) !== 'לא שומרים' && !(E.roles.carmel && (teamOf(id) || {}).id === E.roles.carmel));
 /** מי מותר בכל עמדה: שמירות ומטבח — רק צוות המוצב. עמדה "פלוגתית" (חמ״ל) — כל מי שבסידור */
-/** עמדה "רק מורשים" (חמ״ל): רק לוחמים שסומנו לה בלשונית לוחמים */
+/** עמדה "רק מורשים" (חמ״ל): רק לוחמים שסומנו לה בלשונית לוחמים, בלופ קבוע, והם לא שומרים בשום דבר אחר */
 const authOf = (sid, pid) => ((D.soldiers.find(x => x.id === sid) || {}).posts || []).includes(pid);
-function allowMap(){
+function loopMap(){
   const g = guarding(), o = {};
-  const out = E.roles.post ? g.filter(id => (teamOf(id) || {}).id === E.roles.post) : null;
-  if (out) o[S.KITCHEN] = out;
-  for (const p of activePosts()) {
-    let l = out && p.scope !== 'פלוגה' ? out : null;
-    if (p.only) l = (l || g).filter(id => authOf(id, p.id));
-    if (l) o[p.id] = l;
-  }
-  return Object.keys(o).length ? o : undefined;
+  for (const p of activePosts()) if (p.only) o[p.id] = g.filter(id => authOf(id, p.id)).sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'he'));
+  return o;
+}
+const loopIds = () => new Set(Object.values(loopMap()).flat());
+function allowMap(){
+  const L = loopMap(), crew = loopIds();
+  const base = guarding().filter(id => !crew.has(id));
+  const out = E.roles.post ? base.filter(id => (teamOf(id) || {}).id === E.roles.post) : null;
+  if (!out && !crew.size) return undefined;
+  const o = { [S.KITCHEN]: out || base };
+  for (const p of activePosts()) o[p.id] = L[p.id] || (out && p.scope !== 'פלוגה' ? out : base);
+  return o;
 }
 const roleLine = roles => {
   const n = id => (teamById(id) || {}).name;
@@ -850,7 +854,7 @@ $('p-gen').onclick = () => {
     const res = S.schedule({
       date: E.date, startMin: E.startMin, present: guarding(), constraints: effCons(),
       posts: activePosts(), settings: D.settings, history: histBefore(E.date), tries: 400, pins: E.pins,
-      reserve: E.roles.post ? [] : guarding().filter(id => ruleOf(id) === 'רק כשחסר'), allow: allowMap()
+      reserve: E.roles.post ? [] : guarding().filter(id => ruleOf(id) === 'רק כשחסר'), allow: allowMap(), loops: loopMap()
     });
     E.slots = res.slots; E.sel = null; E.dirty = true;
     $('p-gen').disabled = false; $('p-gen').textContent = '🔀 סדר מחדש';
@@ -940,7 +944,7 @@ function renderEditbar(){
     const freeAt = Math.max(hist[s.id] ? hist[s.id].freeAt - base : -Infinity,
       ...E.slots.filter((o, j) => j !== E.sel.i && o.names.includes(s.id) && o.e <= sl.s).map(o => o.e + (+o.rest || 0)));
     const rest = sl.s - lastEnd;
-    const tag = A && !A.includes(s.id) ? ((D.posts.find(p => p.id === sl.post) || {}).only && !authOf(s.id, sl.post) ? ' (לא מורשה)' : ' (לא מצוות המוצב)') : busy ? ' (שומר בזמן הזה)' : !S.allowed(cons[s.id], sl, set, E.startMin) ? ' (אילוץ / הגעה / עזיבה)' : sl.s < freeAt ? ' (מנוחה אחרי חמ״ל)' : rest < (sl.post === S.KITCHEN ? S.kitchenRest(sl.s, set) : set.minRest) ? (sl.post === S.KITCHEN ? ' (שמר בלילה שלפני)' : ' (מנוחה ' + S.fmtDur(rest) + ')') : '';
+    const tag = A && !A.includes(s.id) ? ((D.posts.find(p => p.id === sl.post) || {}).only ? ' (לא מורשה)' : loopIds().has(s.id) ? ' (חמליסט — בלופ)' : ' (לא מצוות המוצב)') : busy ? ' (שומר בזמן הזה)' : !S.allowed(cons[s.id], sl, set, E.startMin) ? ' (אילוץ / הגעה / עזיבה)' : sl.s < freeAt ? ' (מנוחה אחרי חמ״ל)' : rest < (sl.post === S.KITCHEN ? S.kitchenRest(sl.s, set) : set.minRest) ? (sl.post === S.KITCHEN ? ' (שמר בלילה שלפני)' : ' (מנוחה ' + S.fmtDur(rest) + ')') : '';
     return {s, tag: tag || (ruleOf(s.id) === 'רק כשחסר' ? ' (רק כשחסר)' : ''), bad: !!tag};
   }).sort((a, b) => a.bad - b.bad);
   $('eb-sel').innerHTML = '<option value="">החלף ב…</option>' + opts.map(o => '<option value="' + esc(o.s.id) + '">' + (o.bad ? '' : '✓ ') + esc(o.s.name) + ' · ' + esc(teamShort(teamById(o.s.team))) + esc(o.tag) + '</option>').join('') +
@@ -1089,7 +1093,7 @@ function drawPosts(){
     '<label>פעילה משעה<input type="time" data-k="from" value="' + esc(p.from || '') + '"></label>' +
     '<label>עד שעה<input type="time" data-k="to" value="' + esc(p.to || '') + '"></label>' +
     '<label>מי מאייש<select data-k="scope"><option value=""' + (p.scope !== 'פלוגה' ? ' selected' : '') + '>צוות מוצב</option><option value="פלוגה"' + (p.scope === 'פלוגה' ? ' selected' : '') + '>פלוגתי (כולם חוץ מכרמל)</option></select></label>' +
-    '<label class="inline"><input type="checkbox" data-k="only"' + (p.only ? ' checked' : '') + '> רק מורשים</label>' +
+    '<label class="inline"><input type="checkbox" data-k="only"' + (p.only ? ' checked' : '') + '> רק מורשים, בלופ קבוע</label>' +
     '<label class="inline"><input type="checkbox" data-k="active"' + (p.active !== false ? ' checked' : '') + '> פעילה</label>' +
     '<button type="button" class="small danger" data-k="del">מחק</button></div>').join('') : '<p class="muted">אין עדיין עמדות.</p>';
 }

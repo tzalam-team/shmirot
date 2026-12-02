@@ -165,5 +165,20 @@ console.log('צוות מוצב וצוות כרמל');
   ok(w.some(x => x.text.startsWith('לא מתאים לעמדה')), 'אזהרה כששמים בשמירה מישהו שלא מהמוצב');
 }
 
+console.log('לופ חמליסטים');
+{
+  const ps = [{ id: 'g1', name: 'ש.ג', guards: 1 }, { id: 'hq', name: 'חמ״ל', guards: 1, shiftLen: 240, restAfter: 960 }];
+  const crew = ['c1', 'c2', 'c3', 'c4'], others = Array.from({ length: 12 }, (_, i) => 'o' + i);
+  const allow = { g1: others, [S.KITCHEN]: others };
+  const r1 = S.schedule({ date: '2026-12-03', present: crew.concat(others), posts: ps, settings: {}, history: [], seed: 2, tries: 50, allow, loops: { hq: crew } });
+  const hq1 = r1.slots.filter(s => s.post === 'hq').sort((a, b) => a.s - b.s).map(s => s.names[0]);
+  ok(hq1.join() === 'c1,c2,c3,c4,c1,c2', 'חמ״ל בלופ קבוע: ' + hq1.join());
+  ok(r1.slots.filter(s => s.post !== 'hq').every(s => s.names.every(id => !crew.includes(id))), 'החמליסטים לא בשמירות ולא במטבח');
+  const r2 = S.schedule({ date: '2026-12-04', present: crew.concat(others), posts: ps, settings: {}, history: [Object.assign({ date: '2026-12-03', status: 'published' }, r1)], seed: 3, tries: 50, allow, loops: { hq: crew } });
+  const hq2 = r2.slots.filter(s => s.post === 'hq').sort((a, b) => a.s - b.s).map(s => s.names[0]);
+  ok(hq2[0] === 'c3', 'למחרת ממשיך מאיפה שעצר (' + hq2.join() + ')');
+  ok(!r2.warnings.some(w => w.level === 'bad'), 'בלי משבצות ריקות');
+}
+
 console.log(fail ? '\n❌ ' + fail + ' בדיקות נכשלו' : '\n✅ כל הבדיקות עברו');
 process.exit(fail ? 1 : 0);

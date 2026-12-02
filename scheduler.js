@@ -225,7 +225,8 @@
    * input: { date, present:[id], constraints:{id:{dayOnly,from,to}}, posts, settings, history:boards, seed, tries,
  *          pins:[{post, s, id}] — שיבוץ מראש,
  *          reserve:[id] — "רק כשחסר": מקבלים משמרת רק כשאין מישהו אחר שנח מספיק,
- *          allow:{post:[id]} — מי מותר בעמדה (למשל רק צוות המוצב). עמדה שלא מופיעה = כולם }
+ *          allow:{post:[id]} — מי מותר בעמדה (למשל רק צוות המוצב). עמדה שלא מופיעה = כולם,
+ *          loops:{post:[id]} — לופ קבוע (חמליסטים): המשמרות של העמדה עוברות ביניהם לפי הסדר, וממשיכות מהלוח הקודם }
    * מחזיר: { slots, warnings, score }
    */
   function schedule(input) {
@@ -241,6 +242,11 @@
     const rand = rng(input.seed || Date.now());
     const reserve = new Set(input.reserve || []);
     const allow = allowSets(input.allow);
+    const loops = {};
+    for (const p in input.loops || {}) {
+      const ids = (input.loops[p] || []).filter(Boolean);
+      if (ids.length) loops[p] = { ids, start: loopStart(input.history, input.date, p, ids) };
+    }
 
     // סדר המשבצות: לפי זמן, ובתוך אותו זמן קודם הקשות (לילה) כדי שיקבלו את הבחירה הטובה
     template.forEach((sl, i) => {
@@ -283,6 +289,23 @@
         s.freeAt = Math.max(s.freeAt, t.e + (+t.rest || 0));
         if (t.post === KITCHEN) s.hours += 3;
         else { s.hours += (t.e - t.s) / 60; s.hard += t.hardMin / 60; s.posts[t.post] = (s.posts[t.post] || 0) + 1; }
+      }
+      // לופ קבוע: כל משמרת לבא בתור
+      for (const p in loops) {
+        const L = loops[p];
+        let c = 0;
+        template.map((t, i) => ({ t, i })).filter(x => x.t.post === p).sort((a, b) => a.t.s - b.t.s).forEach(({ t, i }) => {
+          const sl = slots[i];
+          while (sl.names.length < t.need) {
+            const id = L.ids[(L.start + c++) % L.ids.length];
+            if (sl.names.includes(id)) break;
+            const s = st[id] || (st[id] = { hours: 0, hard: 0, busy: [], lastEnd: H(id).lastEnd - base, freeAt: H(id).freeAt - base, posts: {} });
+            sl.names.push(id);
+            s.busy.push([t.s, t.e]);
+            s.lastEnd = Math.max(s.lastEnd, t.e);
+            s.hours += (t.e - t.s) / 60; s.hard += t.hardMin / 60; s.posts[t.post] = (s.posts[t.post] || 0) + 1;
+          }
+        });
       }
       for (let i = 0; i < template.length; i++) {
         const t = template[i], sl = slots[i];
@@ -356,6 +379,19 @@
       const score = penalty + 20 * variance(rates) + 30 * variance(hards) + reps;
       return { slots, score };
     }
+  }
+
+  /** לופ: מאיפה ממשיכים — מי שבא אחרי האחרון שעשה את העמדה בלוח הקודם */
+  function loopStart(boards, date, post, ids) {
+    const prev = (boards || []).filter(b => b && b.date < date && (b.slots || []).some(s => s.post === post))
+      .sort((a, b) => a.date < b.date ? -1 : 1).pop();
+    if (!prev) return 0;
+    const list = prev.slots.filter(s => s.post === post).sort((a, b) => a.s - b.s).flatMap(s => s.names || []);
+    for (let r = 0; r < list.length; r++) {
+      const j = ids.indexOf(list[list.length - 1 - r]);
+      if (j >= 0) return (j + 1 + r) % ids.length;
+    }
+    return 0;
   }
 
   /** {post:[id]} -> {post:Set} */
