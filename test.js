@@ -180,5 +180,16 @@ console.log('לופ חמליסטים');
   ok(!r2.warnings.some(w => w.level === 'bad'), 'בלי משבצות ריקות');
 }
 
+console.log('רק לילה');
+{
+  const ps = [{ id: 'g1', name: 'ש.ג', guards: 1, nightGuards: 1 }];
+  const ids = Array.from({ length: 10 }, (_, i) => 'n' + i);
+  const r = S.schedule({ date: '2026-12-03', present: ids, constraints: { n0: { nightOnly: true } }, posts: ps, settings: {}, history: [], seed: 4, tries: 80 });
+  const mine = r.slots.filter(s => s.names.includes('n0'));
+  ok(mine.length > 0 && mine.every(s => s.post !== S.KITCHEN && S.overlapDaily(s.s, s.e, 22 * 60, 6 * 60) === s.e - s.s), '"רק לילה" שומר רק בלילה (' + mine.map(s => S.fmt(s.s)).join(', ') + ')');
+  const w = S.check({ date: '2026-12-03', slots: [{ s: 600, e: 720, post: 'g1', need: 1, names: ['n0'] }], present: ids, constraints: { n0: { nightOnly: true } } });
+  ok(w.some(x => x.text === 'מסומן "רק לילה"'), 'אזהרה כששמים אותו ביום');
+}
+
 console.log(fail ? '\n❌ ' + fail + ' בדיקות נכשלו' : '\n✅ כל הבדיקות עברו');
 process.exit(fail ? 1 : 0);

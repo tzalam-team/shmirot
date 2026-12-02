@@ -241,7 +241,7 @@ table.cal th.today{outline:2px solid var(--olive)}
         <button type="button" class="small" id="p-none">נקה הכל</button>
         <button type="button" class="small" id="p-prev">כמו בלוח הקודם</button>
         <button type="button" class="small" id="p-paste-open">📋 הדבק רשימה</button>
-        <span class="muted">⚙ ליד שם = רק יום / מגיע בשעה / עוזב בשעה</span>
+        <span class="muted">⚙ ליד שם = רק יום / רק לילה / מגיע בשעה / עוזב בשעה</span>
       </div>
       <div class="pastebox" id="p-paste" hidden>
         <label>הדבק כאן רשימת שמות (למשל הודעה מוואטסאפ). סדר השמות וסימנים לא משנים.
@@ -307,6 +307,17 @@ table.cal th.today{outline:2px solid var(--olive)}
         <button type="button" class="small" id="tm-none">נקה הכל</button>
       </div>
       <div class="plist" id="tm-list"></div>
+      <div class="pinbox">
+        <h3 style="margin:0 0 4px">🔒 שיבוץ מראש <span class="muted">(לא חובה)</span></h3>
+        <p class="muted" style="margin:0 0 8px">קובעים מי יהיה איפה ומתי. הסידור יסתדר סביב זה, וזה נשאר גם כשלוחצים "סדר מחדש". אפשר גם ללחוץ על שם בלוח ואז "🔒 נעל".</p>
+        <div class="chips" id="tm-pins" style="margin-bottom:8px"></div>
+        <div class="row">
+          <label style="flex:2;min-width:150px">לוחם<select id="tm-pin-who"></select></label>
+          <label style="flex:1;min-width:120px">עמדה<select id="tm-pin-post"></select></label>
+          <label style="flex:1;min-width:120px">שעה<select id="tm-pin-time"></select></label>
+          <button type="button" id="tm-pin-add">+ שבץ</button>
+        </div>
+      </div>
       <div class="actions" style="margin:16px 0">
         <button type="button" class="primary" id="tm-gen">⚙️ סדר שמירות</button>
         <span class="muted" id="tm-msg"></span>
@@ -316,6 +327,7 @@ table.cal th.today{outline:2px solid var(--olive)}
         <div class="row" id="tm-edit" hidden style="margin-bottom:8px;align-items:center">
           <span id="tm-what" style="flex:1;min-width:160px"></span>
           <select id="tm-sel" style="max-width:240px"></select>
+          <button type="button" class="small" id="tm-lock">🔒 נעל</button>
           <button type="button" class="small" id="tm-cancel">סגור</button>
         </div>
         <div id="tm-board"></div>
@@ -413,7 +425,7 @@ table.cal th.today{outline:2px solid var(--olive)}
   </div>
 </div>
 
-<script src="scheduler.js?v=16"></script>
+<script src="scheduler.js?v=17"></script>
 <script>
 'use strict';
 const API_URL = 'https://script.google.com/macros/s/AKfycbwubPBm-VSoPr5C7eoI71PT5ykh6QT4lJWXbkmWKYU97vsowKmyLThe_NbyfuS-zILXfg/exec';
@@ -757,12 +769,13 @@ function renderPlan(){
   $('p-count').textContent = '(' + here + ' נמצאים מתוך ' + list.length + (g !== here ? ', ' + g + ' בסידור' : '') + ')';
   const item = s => {
     const on = E.present.has(s.id), c = E.constraints[s.id] || {}, open = E.open.has(s.id);
-    const badge = [c.dayOnly ? 'רק יום' : '', c.from ? 'מגיע ' + c.from : '', c.to ? 'עוזב ' + c.to : ''].filter(Boolean).join(' · ');
+    const badge = [c.dayOnly ? 'רק יום' : '', c.nightOnly ? 'רק לילה' : '', c.from ? 'מגיע ' + c.from : '', c.to ? 'עוזב ' + c.to : ''].filter(Boolean).join(' · ');
     return '<div class="pitem' + (on ? '' : ' off') + '" data-id="' + esc(s.id) + '"><div class="top">' +
       '<label class="inline"><input type="checkbox" data-k="on"' + (on ? ' checked' : '') + '> <span>' + esc(s.name) + (s.note ? '<span class="tt">' + esc(s.note) + '</span>' : '') + '</span></label>' +
       (badge ? '<span class="badge">' + esc(badge) + '</span>' : '') +
       '<button type="button" class="gear" data-k="gear" aria-label="אילוצים">⚙</button></div>' +
       (open ? '<div class="con"><label class="inline"><input type="checkbox" data-k="dayOnly"' + (c.dayOnly ? ' checked' : '') + '> רק יום (בלי לילה)</label>' +
+        '<label class="inline"><input type="checkbox" data-k="nightOnly"' + (c.nightOnly ? ' checked' : '') + '> רק לילה</label>' +
         '<label>מגיע בשעה<input type="time" data-k="from" value="' + esc(c.from || '') + '"></label>' +
         '<label>עוזב בשעה<input type="time" data-k="to" value="' + esc(c.to || '') + '"></label>' +
         '<span class="muted" style="grid-column:1/-1;font-size:12px">עולה לשמירה רק ' + S.fmtDur(S.cfg(D.settings).moveBuffer) + ' אחרי שמגיע, ויורד לפחות ' + S.fmtDur(S.cfg(D.settings).moveBuffer) + ' לפני שעוזב.</span></div>' : '') +
@@ -880,8 +893,10 @@ $('p-list').addEventListener('change', e => {
   if (k === 'on') { e.target.checked ? E.present.add(id) : E.present.delete(id); }
   else {
     const c = E.constraints[id] = E.constraints[id] || {};
-    c[k] = k === 'dayOnly' ? e.target.checked : e.target.value;
-    if (!c.dayOnly && !c.from && !c.to) delete E.constraints[id];
+    c[k] = (k === 'dayOnly' || k === 'nightOnly') ? e.target.checked : e.target.value;
+    if (k === 'dayOnly' && c.dayOnly) c.nightOnly = false;
+    if (k === 'nightOnly' && c.nightOnly) c.dayOnly = false;
+    if (!c.dayOnly && !c.nightOnly && !c.from && !c.to) delete E.constraints[id];
   }
   E.dirty = true; renderPlan();
 });
@@ -1082,7 +1097,7 @@ const TM_KEY = 'shmirot-team-boards';
 const tmBoards = () => { try { return JSON.parse(LS.get(TM_KEY) || '[]'); } catch(e){ return []; } };
 function tmSaveBoard(){
   const all = tmBoards().filter(b => !(b.date === TM.date && b.team === TM.team));
-  if (TM.slots.length) all.push({ date: TM.date, team: TM.team, startMin: TM.start, present: [...TM.present], posts: [...TM.posts], slots: TM.slots, status: 'published' });
+  if (TM.slots.length || TM.pins.length || Object.keys(TM.cons).length) all.push({ date: TM.date, team: TM.team, startMin: TM.start, present: [...TM.present], posts: [...TM.posts], slots: TM.slots, cons: TM.cons, pins: TM.pins, status: 'published' });
   LS.set(TM_KEY, JSON.stringify(all.filter(b => b.date >= S.addDays(TM.date, -30)).sort((a, b) => a.date < b.date ? -1 : 1)));
 }
 const tmHistory = () => tmBoards().filter(b => b.team === TM.team && b.date < TM.date);
@@ -1097,6 +1112,10 @@ function tmOpen(date){
   TM.present = new Set(saved ? saved.present : tmTeamSoldiers().map(s => s.id));
   TM.posts = new Set(saved ? saved.posts : posts || tmDefaultPosts());
   TM.slots = saved ? saved.slots : [];
+  // הגבלות (רק יום / רק לילה) נשארות כמו בסידור הקודם; שיבוץ מראש — לכל יום בנפרד
+  const prev = tmBoards().filter(b => b.team === TM.team && b.date < date && b.cons).pop();
+  TM.cons = JSON.parse(JSON.stringify(saved && saved.cons || (prev && prev.cons) || {}));
+  TM.pins = saved && saved.pins ? saved.pins : [];
   TM.sel = null;
 }
 function renderTeam(){
@@ -1111,14 +1130,61 @@ function renderTeam(){
   $('tm-posts').innerHTML = withK(activePosts()).map(p => '<label class="inline"><input type="checkbox" data-pid="' + esc(p.id) + '"' + (TM.posts.has(p.id) ? ' checked' : '') + '> ' + esc(p.name) + '</label>').join('');
   const list = tmTeamSoldiers();
   $('tm-count').textContent = '(' + list.filter(s => TM.present.has(s.id)).length + ' מתוך ' + list.length + ')';
-  $('tm-list').innerHTML = list.length ? list.map(s => '<div class="pitem' + (TM.present.has(s.id) ? '' : ' off') + '"><div class="top"><label class="inline"><input type="checkbox" data-sid="' + esc(s.id) + '"' + (TM.present.has(s.id) ? ' checked' : '') + '> <span>' + esc(s.name) + '</span></label></div></div>').join('')
+  const conV = id => (TM.cons[id] || {}).nightOnly ? 'n' : (TM.cons[id] || {}).dayOnly ? 'd' : '';
+  $('tm-list').innerHTML = list.length ? list.map(s => '<div class="pitem' + (TM.present.has(s.id) ? '' : ' off') + '"><div class="top"><label class="inline" style="flex:1"><input type="checkbox" data-sid="' + esc(s.id) + '"' + (TM.present.has(s.id) ? ' checked' : '') + '> <span>' + esc(s.name) + '</span></label>' +
+    '<select data-con="' + esc(s.id) + '" aria-label="הגבלה" style="width:auto">' + [['', 'רגיל'], ['d', '☀️ רק יום'], ['n', '🌙 רק לילה']].map(([v, t]) => '<option value="' + v + '"' + (conV(s.id) === v ? ' selected' : '') + '>' + t + '</option>').join('') + '</select></div></div>').join('')
     : '<p class="muted">אין לוחמים בצוות הזה.</p>';
+  tmRenderPins();
   renderTeamBoard();
 }
+/* שיבוץ מראש בסידור צוות */
+const tmPinPosts = () => (TM.posts.has(S.KITCHEN) ? [{id: S.KITCHEN, name: '🍳 תורן מטבח'}] : []).concat(tmPostList());
+const tmPinTimes = post => S.buildSlots(tmPostList(), tmSettings(), TM.start).filter(t => t.post === post);
+const tmPinOf = (sl, id) => id && TM.pins.find(p => p.post === sl.post && p.s === sl.s && p.id === id);
+function tmRepin(pin, newId){ if (!pin) return; if (newId) pin.id = newId; else TM.pins.splice(TM.pins.indexOf(pin), 1); }
+function tmRenderPins(){
+  $('tm-pins').innerHTML = TM.pins.length ? TM.pins.map((p, i) => '<span class="pin">🔒 ' + esc(nameOf(p.id)) + ' · ' + esc(postNameOf(p.post)) + ' · ' +
+    TR(p.s, (tmPinTimes(p.post).find(t => t.s === p.s) || {e: p.s}).e) + '<button type="button" data-unpin="' + i + '" aria-label="בטל שיבוץ">✕</button></span>').join('')
+    : '<span class="muted">אין שיבוצים מראש.</span>';
+  const who = $('tm-pin-who').value, post = $('tm-pin-post').value;
+  $('tm-pin-who').innerHTML = '<option value="">בחר לוחם</option>' + tmTeamSoldiers().filter(s => TM.present.has(s.id)).map(s => '<option value="' + esc(s.id) + '">' + esc(s.name) + '</option>').join('');
+  $('tm-pin-who').value = who;
+  $('tm-pin-post').innerHTML = tmPinPosts().map(p => '<option value="' + esc(p.id) + '">' + esc(p.name) + '</option>').join('');
+  if (post && tmPinPosts().some(p => p.id === post)) $('tm-pin-post').value = post;
+  tmFillPinTimes();
+}
+function tmFillPinTimes(){
+  const post = $('tm-pin-post').value;
+  $('tm-pin-time').innerHTML = post ? tmPinTimes(post).map(t => '<option value="' + t.s + '">' + S.fmt(t.s) + '–' + S.fmt(t.e) + '</option>').join('') : '';
+}
+$('tm-pin-post').onchange = tmFillPinTimes;
+$('tm-pin-add').onclick = () => {
+  const id = $('tm-pin-who').value, post = $('tm-pin-post').value, s = +$('tm-pin-time').value;
+  if (!id || !post || !$('tm-pin-time').value) { toast('בחר לוחם, עמדה ושעה'); return; }
+  const t = tmPinTimes(post).find(x => x.s === s);
+  if (TM.pins.some(p => p.id === id && t && p.s < t.e && s < (tmPinTimes(p.post).find(x => x.s === p.s) || {e: p.s}).e)) { toast('הלוחם כבר משובץ בזמן הזה'); return; }
+  TM.pins.push({post, s, id});
+  // אם כבר יש סידור — שמים אותו גם בלוח
+  const j = TM.slots.findIndex(x => x.post === post && x.s === s);
+  if (j >= 0 && !TM.slots[j].names.includes(id)) { const k = TM.slots[j].names.findIndex(n => !n || !tmPinOf(TM.slots[j], n)); if (k >= 0) TM.slots[j].names[k] = id; }
+  tmSaveBoard(); tmRenderPins(); renderTeamBoard();
+};
+$('tm-pins').addEventListener('click', e => {
+  const b = e.target.closest('button[data-unpin]'); if (!b) return;
+  TM.pins.splice(+b.dataset.unpin, 1); tmSaveBoard(); tmRenderPins(); renderTeamBoard();
+});
+$('tm-lock').onclick = () => {
+  if (!TM.sel) return;
+  const sl = TM.slots[TM.sel.i], id = sl.names[TM.sel.k];
+  if (!id) { toast('אין מי לנעול'); return; }
+  const p = tmPinOf(sl, id);
+  if (p) TM.pins.splice(TM.pins.indexOf(p), 1); else TM.pins.push({post: sl.post, s: sl.s, id});
+  TM.sel = null; tmSaveBoard(); tmRenderPins(); renderTeamBoard();
+};
 const tmPostList = () => activePosts().filter(p => TM.posts.has(p.id));
 const tmSettings = () => { const o = Object.assign({}, D.settings); o.kitchenCount = TM.posts.has(S.KITCHEN) ? Math.max(1, +o.kitchenCount || 1) : 0; return o; };
 function tmWarnings(){
-  return S.check({ date: TM.date, slots: TM.slots, present: [...TM.present], settings: tmSettings(), history: tmHistory(), startMin: TM.start });
+  return S.check({ date: TM.date, slots: TM.slots, present: [...TM.present], constraints: TM.cons, settings: tmSettings(), history: tmHistory(), startMin: TM.start });
 }
 function renderTeamBoard(){
   $('tm-out').hidden = !TM.slots.length;
@@ -1128,7 +1194,7 @@ function renderTeamBoard(){
   W.forEach(w => (w.ids.length ? w.ids : ['']).forEach(id => { const k = w.slot + '|' + id; flag[k] = flag[k] === 'bad' || w.level === 'bad' ? 'bad' : 'warn'; }));
   $('tm-board').innerHTML = boardTable({slots: TM.slots}, withK(D.posts), nameOf, { settings: D.settings, render: (id, i, k) => {
     const f = flag[i + '|' + id], sel = TM.sel && TM.sel.i === i && TM.sel.k === k;
-    return '<button type="button" class="nm' + (!id ? ' empty' : '') + (f === 'bad' ? ' flagbad' : f ? ' flag' : '') + (sel ? ' sel' : '') + '" data-i="' + i + '" data-k="' + k + '">' + (id ? esc(nameOf(id)) : '+ ריק') + '</button>';
+    return '<button type="button" class="nm' + (!id ? ' empty' : '') + (f === 'bad' ? ' flagbad' : f ? ' flag' : '') + (sel ? ' sel' : '') + '" data-i="' + i + '" data-k="' + k + '">' + (id ? (tmPinOf(TM.slots[i], id) ? '🔒 ' : '') + esc(nameOf(id)) : '+ ריק') + '</button>';
   }});
   $('tm-warns').innerHTML = W.length ? W.map(w => { const s = TM.slots[w.slot];
     return '<div class="' + (w.level === 'bad' ? 'bad' : '') + '">' + (w.level === 'bad' ? '⛔ ' : '⚠️ ') + (w.ids[0] ? esc(nameOf(w.ids[0])) + ' — ' : '') + esc(w.text) + ' · ' + TR(s.s, s.e) + ' ' + esc(postNameOf(s.post)) + '</div>'; }).join('')
@@ -1139,8 +1205,12 @@ function renderTeamBoard(){
   $('tm-what').innerHTML = esc(cur ? nameOf(cur) : 'משבצת ריקה') + ' · ' + TR(sl.s, sl.e) + ' ' + esc(postNameOf(sl.post));
   $('tm-sel').innerHTML = '<option value="">החלף ב…</option>' + tmTeamSoldiers().filter(s => TM.present.has(s.id) && s.id !== cur).map(s => {
     const busy = TM.slots.some((o, j) => j !== TM.sel.i && o.names.includes(s.id) && o.s < sl.e && sl.s < o.e);
-    return '<option value="' + esc(s.id) + '">' + (busy ? '' : '✓ ') + esc(s.name) + (busy ? ' (תפוס בזמן הזה)' : '') + '</option>';
+    const no = !S.allowed(TM.cons[s.id], sl, S.cfg(tmSettings()), TM.start);
+    const tag = busy ? ' (תפוס בזמן הזה)' : no ? ((TM.cons[s.id] || {}).nightOnly ? ' (רק לילה)' : ' (רק יום)') : '';
+    return '<option value="' + esc(s.id) + '">' + (tag ? '' : '✓ ') + esc(s.name) + tag + '</option>';
   }).join('') + (cur ? '<option value="__empty">— השאר ריק —</option>' : '');
+  $('tm-lock').textContent = tmPinOf(sl, cur) ? '🔓 שחרר נעילה' : '🔒 נעל';
+  $('tm-lock').hidden = !cur;
   ed.hidden = false;
 }
 $('tm-team').onchange = e => { TM.team = e.target.value; LS.set('shmirot-myteam', TM.team); tmOpen(TM.date); renderTeam(); };
@@ -1152,6 +1222,12 @@ $('tm-posts').addEventListener('change', e => {
   LS.set('shmirot-team-posts', JSON.stringify([...TM.posts]));
 });
 $('tm-list').addEventListener('change', e => {
+  const cid = e.target.dataset.con;
+  if (cid) {
+    const v = e.target.value;
+    if (!v) delete TM.cons[cid]; else TM.cons[cid] = v === 'n' ? {nightOnly: true} : {dayOnly: true};
+    tmSaveBoard(); renderTeamBoard(); return;
+  }
   const id = e.target.dataset.sid; if (!id) return;
   e.target.checked ? TM.present.add(id) : TM.present.delete(id);
   renderTeam();
@@ -1164,7 +1240,7 @@ $('tm-gen').onclick = () => {
   if (TM.slots.length && !confirm('לסדר מחדש? הסידור הנוכחי יוחלף.')) return;
   $('tm-gen').disabled = true; $('tm-msg').textContent = 'מסדר…';
   setTimeout(() => {
-    const res = S.schedule({ date: TM.date, startMin: TM.start, present: [...TM.present], constraints: {}, posts: tmPostList(), settings: tmSettings(), history: tmHistory(), tries: 400 });
+    const res = S.schedule({ date: TM.date, startMin: TM.start, present: [...TM.present], constraints: TM.cons, pins: TM.pins.filter(p => TM.present.has(p.id)), posts: tmPostList(), settings: tmSettings(), history: tmHistory(), tries: 400 });
     TM.slots = res.slots; TM.sel = null; tmSaveBoard();
     $('tm-gen').disabled = false; $('tm-msg').textContent = 'כל לחיצה נותנת סידור הוגן אחר.';
     renderTeamBoard();
@@ -1176,14 +1252,17 @@ $('tm-board').addEventListener('click', e => {
   const i = +b.dataset.i, k = +b.dataset.k;
   if (TM.sel && !(TM.sel.i === i && TM.sel.k === k)) {
     const a = TM.slots[TM.sel.i], c = TM.slots[i], x = a.names[TM.sel.k] || '', y = c.names[k] || '';
-    a.names[TM.sel.k] = y; c.names[k] = x; TM.sel = null; tmSaveBoard(); renderTeamBoard(); return;
+    const pa = tmPinOf(a, x), pc = tmPinOf(c, y);
+    a.names[TM.sel.k] = y; c.names[k] = x; tmRepin(pa, y); tmRepin(pc, x); TM.sel = null; tmRenderPins(); tmSaveBoard(); renderTeamBoard(); return;
   }
   TM.sel = TM.sel ? null : {i, k}; renderTeamBoard();
 });
 $('tm-sel').onchange = e => {
   const v = e.target.value; if (!v || !TM.sel) return;
-  TM.slots[TM.sel.i].names[TM.sel.k] = v === '__empty' ? '' : v;
-  TM.sel = null; tmSaveBoard(); renderTeamBoard();
+  const sl = TM.slots[TM.sel.i], pin = tmPinOf(sl, sl.names[TM.sel.k]);
+  sl.names[TM.sel.k] = v === '__empty' ? '' : v;
+  tmRepin(pin, sl.names[TM.sel.k]);
+  TM.sel = null; tmSaveBoard(); tmRenderPins(); renderTeamBoard();
 };
 $('tm-cancel').onclick = () => { TM.sel = null; renderTeamBoard(); };
 $('tm-copy').onclick = () => copy(boardText({date: TM.date, slots: TM.slots}, withK(D.posts), nameOf, {post: TM.team}));

@@ -204,6 +204,8 @@
   function allowed(con, sl, c, start) {
     if (!con) return true;
     if (con.dayOnly && overlapDaily(sl.s, sl.e, c.nightFrom, c.nightTo) > 0) return false;
+    // רק לילה: כל המשמרת בתוך הלילה (ולכן גם לא תורן מטבח)
+    if (con.nightOnly && overlapDaily(sl.s, sl.e, c.nightFrom, c.nightTo) < sl.e - sl.s) return false;
     // "זמין מ/עד" בתוך ה-24 שעות של הלוח (שעה לפני תחילת הלוח = למחרת)
     const rel = x => { x = hm(x); if (x == null) return null; return x < start ? x + DAY : x; };
     // from = שעת הגעה, to = שעת עזיבה. עולה רק אחרי מרווח מההגעה, ויורד לפחות מרווח לפני העזיבה
@@ -222,7 +224,7 @@
 
   /**
    * בונה לוח הוגן.
-   * input: { date, present:[id], constraints:{id:{dayOnly,from,to}}, posts, settings, history:boards, seed, tries,
+   * input: { date, present:[id], constraints:{id:{dayOnly,nightOnly,from,to}}, posts, settings, history:boards, seed, tries,
  *          pins:[{post, s, id}] — שיבוץ מראש,
  *          reserve:[id] — "רק כשחסר": מקבלים משמרת רק כשאין מישהו אחר שנח מספיק,
  *          allow:{post:[id]} — מי מותר בעמדה (למשל רק צוות המוצב). עמדה שלא מופיעה = כולם,
@@ -334,7 +336,7 @@
             if (rest < c.minRest || t.s < s.freeAt) cost += 1000 + Math.max(c.minRest - rest, s.freeAt - t.s);
             else cost -= Math.min(rest, 12 * 60) / 600; // עדיפות קלה למי שנח יותר
             // 1ב. לא שני לילות ברצף
-            if (t.nightMin && h.prevNight) cost += 600;
+            if (t.nightMin && h.prevNight && !(cons[id] && cons[id].nightOnly)) cost += 600; // מי שרק לילה — שומר כל לילה
             // 2. סך שעות (ממוצע ליום נוכחות, כולל היום)
             cost += 3 * (h.hours + s.hours + dur) / days;
             // 3. שעות קשות
@@ -359,7 +361,7 @@
           s.hard += t.hardMin / 60;
           s.posts[t.post] = (s.posts[t.post] || 0) + 1;
           if (pickCost >= 1000) penalty += pickCost;
-          if (t.nightMin && H(pick).prevNight) penalty += 600;
+          if (t.nightMin && H(pick).prevNight && !(cons[pick] && cons[pick].nightOnly)) penalty += 600;
           if (reserve.has(pick)) penalty += 300;
         }
       }
@@ -429,9 +431,9 @@
         (per[id] = per[id] || []).push(i);
         if (!present.has(id)) out.push({ level: 'warn', text: 'לא מסומן כנוכח', slot: i, ids: [id] });
         else if (allow[sl.post] && !allow[sl.post].has(id)) out.push({ level: 'warn', text: 'לא מתאים לעמדה (לא מצוות המוצב / לא מורשה)', slot: i, ids: [id] });
-        if (sl.post !== KITCHEN && hist[id] && hist[id].prevNight && overlapDaily(sl.s, sl.e, c.nightFrom, c.nightTo) > 0)
+        if (sl.post !== KITCHEN && !(cons[id] && cons[id].nightOnly) && hist[id] && hist[id].prevNight && overlapDaily(sl.s, sl.e, c.nightFrom, c.nightTo) > 0)
           out.push({ level: 'warn', text: 'שמר גם בלילה הקודם', slot: i, ids: [id] });
-        if (!allowed(cons[id], sl, c, start)) out.push({ level: 'warn', text: cons[id] && cons[id].dayOnly ? 'מסומן "רק יום"' : 'מחוץ לשעות שהוא זמין', slot: i, ids: [id] });
+        if (!allowed(cons[id], sl, c, start)) out.push({ level: 'warn', text: cons[id] && cons[id].dayOnly ? 'מסומן "רק יום"' : cons[id] && cons[id].nightOnly ? 'מסומן "רק לילה"' : 'מחוץ לשעות שהוא זמין', slot: i, ids: [id] });
       }
     });
     for (const id in per) {
