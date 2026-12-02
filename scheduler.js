@@ -112,7 +112,20 @@
     const active = (posts || []).filter(p => p.active !== false && (+p.guards || 0) > 0);
     // עמדה עם אורך משמרת משלה (למשל חמ״ל 8 שעות): לוח זמנים נפרד, בלי חיתוך יום/לילה
     const own = p => (+p.shiftLen || 0) >= 15;
-    const ownTimes = p => { const out = []; for (let x = start; x < end; x += +p.shiftLen) out.push([x, Math.min(x + +p.shiftLen, end)]); return out; };
+    // ואם יש לה שעות פעילות (למשל פטרול 18:00–06:00) — רק בתוך החלון
+    const ownTimes = p => {
+      const out = [], L = +p.shiftLen, pf = hm(p.from), pt = hm(p.to);
+      const wins = [];
+      if (pf != null && pt != null && pf !== pt) {
+        const len = pt > pf ? pt - pf : pt + DAY - pf;
+        for (let k = Math.floor(start / DAY) - 1; k <= Math.floor(end / DAY); k++) {
+          const a = Math.max(start, k * DAY + pf), b = Math.min(end, k * DAY + pf + len);
+          if (b > a) wins.push([a, b]);
+        }
+      } else wins.push([start, end]);
+      for (const [a, b] of wins) for (let x = a; x < b; x += L) out.push([x, Math.min(x + L, b)]);
+      return out;
+    };
     for (const p of active.filter(own)) for (const [s, e] of ownTimes(p)) {
       slots.push({ s, e, post: p.id, need: Math.max(1, Math.floor(+p.guards)), names: [], rest: (+p.restAfter || 0) || undefined });
     }

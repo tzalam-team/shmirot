@@ -323,7 +323,7 @@ table.cal th.today{outline:2px solid var(--olive)}
         <span class="muted" id="tm-msg"></span>
       </div>
       <div id="tm-out" hidden>
-        <p class="muted" style="margin:0 0 8px">לחץ על שם כדי להחליף אותו. לחיצה על שם שני מחליפה ביניהם.</p>
+        <p class="muted" style="margin:0 0 8px">לחץ על שם כדי להחליף אותו. לחיצה על שם שני מחליפה ביניהם. אם יש להם עוד שמירות בהמשך — האתר ישאל אם להחליף ביניהם בכל הפעמים או רק בפעם הזאת.</p>
         <div class="row" id="tm-edit" hidden style="margin-bottom:8px;align-items:center">
           <span id="tm-what" style="flex:1;min-width:160px"></span>
           <select id="tm-sel" style="max-width:240px"></select>
@@ -425,7 +425,7 @@ table.cal th.today{outline:2px solid var(--olive)}
   </div>
 </div>
 
-<script src="scheduler.js?v=17"></script>
+<script src="scheduler.js?v=18"></script>
 <script>
 'use strict';
 const API_URL = 'https://script.google.com/macros/s/AKfycbwubPBm-VSoPr5C7eoI71PT5ykh6QT4lJWXbkmWKYU97vsowKmyLThe_NbyfuS-zILXfg/exec';
@@ -1002,6 +1002,23 @@ function renderDaySummary(){
       '</td><td class="num">' + r.avg.toFixed(1) + '</td><td class="muted">' + (r.k ? '🍳 תורן מטבח ' : '') + esc(r.times) + '</td></tr>').join('') + '</tbody>';
 }
 
+/**
+ * אחרי החלפה בין x ל-y: שואלים אם להחליף ביניהם גם בכל השמירות שמתחילות אחרי `after`.
+ * skip = המשבצות שכבר הוחלפו. pinOf/repin = כדי שנעילות יעברו עם השם.
+ */
+function askSwapLater(slots, after, x, y, skip, pinOf, repin){
+  if (!x || !y || x === y) return;
+  const later = slots.map((sl, j) => ({sl, j})).filter(({sl, j}) => !skip.includes(j) && sl.s > after && sl.names.some(n => n === x || n === y));
+  if (!later.length) return;
+  if (!confirm('להחליף בין ' + nameOf(x) + ' ל-' + nameOf(y) + ' גם בכל השמירות שאחרי ' + S.fmt(after) + ' (' + later.length + ')?\n\nאישור = בכל הפעמים\nביטול = רק הפעם הזאת')) return;
+  for (const {sl} of later) sl.names.forEach((n, k) => {
+    if (n !== x && n !== y) return;
+    const p = pinOf(sl, n);
+    sl.names[k] = n === x ? y : x;
+    repin(p, sl.names[k]);
+  });
+}
+
 $('p-board').addEventListener('click', e => {
   const b = e.target.closest('button.nm'); if (!b) return;
   const i = +b.dataset.i, k = +b.dataset.k;
@@ -1012,7 +1029,8 @@ $('p-board').addEventListener('click', e => {
     const pa = pinOf(a, x), pc = pinOf(c, y);
     a.names[E.sel.k] = y; c.names[k] = x;
     repin(pa, y); repin(pc, x);
-    E.sel = null; E.dirty = true; planStatus(); renderBoardEditor();
+    askSwapLater(E.slots, Math.min(a.s, c.s), x, y, [E.sel.i, i], pinOf, repin);
+    E.sel = null; E.dirty = true; planStatus(); renderPins(); renderBoardEditor();
     return;
   }
   E.sel = E.sel ? null : {i, k};
@@ -1046,10 +1064,11 @@ function renderEditbar(){
 }
 $('eb-sel').onchange = e => {
   const v = e.target.value; if (!v || !E.sel) return;
-  const sl = E.slots[E.sel.i], pin = pinOf(sl, sl.names[E.sel.k]);
+  const sl = E.slots[E.sel.i], old = sl.names[E.sel.k] || '', pin = pinOf(sl, old);
   sl.names[E.sel.k] = v === '__empty' ? '' : v;
   repin(pin, sl.names[E.sel.k]);
-  E.sel = null; E.dirty = true; planStatus(); renderBoardEditor();
+  if (v !== '__empty') askSwapLater(E.slots, sl.s, old, v, [E.sel.i], pinOf, repin);
+  E.sel = null; E.dirty = true; planStatus(); renderPins(); renderBoardEditor();
 };
 $('eb-cancel').onclick = () => { E.sel = null; renderBoardEditor(); };
 /** שיבוץ נעול "נשאר במשבצת": אם מחליפים את מי שבה — השיבוץ עובר למחליף (או מתבטל אם ריק) */
@@ -1253,15 +1272,18 @@ $('tm-board').addEventListener('click', e => {
   if (TM.sel && !(TM.sel.i === i && TM.sel.k === k)) {
     const a = TM.slots[TM.sel.i], c = TM.slots[i], x = a.names[TM.sel.k] || '', y = c.names[k] || '';
     const pa = tmPinOf(a, x), pc = tmPinOf(c, y);
-    a.names[TM.sel.k] = y; c.names[k] = x; tmRepin(pa, y); tmRepin(pc, x); TM.sel = null; tmRenderPins(); tmSaveBoard(); renderTeamBoard(); return;
+    a.names[TM.sel.k] = y; c.names[k] = x; tmRepin(pa, y); tmRepin(pc, x);
+    askSwapLater(TM.slots, Math.min(a.s, c.s), x, y, [TM.sel.i, i], tmPinOf, tmRepin);
+    TM.sel = null; tmRenderPins(); tmSaveBoard(); renderTeamBoard(); return;
   }
   TM.sel = TM.sel ? null : {i, k}; renderTeamBoard();
 });
 $('tm-sel').onchange = e => {
   const v = e.target.value; if (!v || !TM.sel) return;
-  const sl = TM.slots[TM.sel.i], pin = tmPinOf(sl, sl.names[TM.sel.k]);
+  const sl = TM.slots[TM.sel.i], old = sl.names[TM.sel.k] || '', pin = tmPinOf(sl, old);
   sl.names[TM.sel.k] = v === '__empty' ? '' : v;
   tmRepin(pin, sl.names[TM.sel.k]);
+  if (v !== '__empty') askSwapLater(TM.slots, sl.s, old, v, [TM.sel.i], tmPinOf, tmRepin);
   TM.sel = null; tmSaveBoard(); tmRenderPins(); renderTeamBoard();
 };
 $('tm-cancel').onclick = () => { TM.sel = null; renderTeamBoard(); };

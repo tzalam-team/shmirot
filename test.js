@@ -191,5 +191,11 @@ console.log('רק לילה');
   ok(w.some(x => x.text === 'מסומן "רק לילה"'), 'אזהרה כששמים אותו ביום');
 }
 
+console.log('עמדה עם משמרת משלה ושעות פעילות');
+{
+  const sl = S.buildSlots([{ id: 'pt', name: 'פטרול', guards: 1, shiftLen: 120, from: '18:00', to: '06:00' }], { kitchenCount: 0 }, 480);
+  ok(sl.length === 6 && sl[0].s === 18 * 60 && sl[sl.length - 1].e === 30 * 60, 'פטרול רק 18:00–06:00 (' + sl.map(s => S.fmt(s.s)).join(', ') + ')');
+}
+
 console.log(fail ? '\n❌ ' + fail + ' בדיקות נכשלו' : '\n✅ כל הבדיקות עברו');
 process.exit(fail ? 1 : 0);
