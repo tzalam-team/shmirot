@@ -229,6 +229,13 @@
     return true;
   }
 
+  /** כמה שמירות מותר ללוחם בלוח הזה: "פעם אחת" = 1, max = מספר מפורש (למשל 0 אם כבר שמר אתמול בסידור 48 שעות) */
+  function maxShifts(con) {
+    if (!con) return Infinity;
+    if (con.max != null && con.max !== '') return Math.max(0, +con.max);
+    return con.once ? 1 : Infinity;
+  }
+
   /* ---------- הסידור ---------- */
 
   function rng(seed) { // מחולל אקראי פשוט עם זרע
@@ -238,7 +245,7 @@
 
   /**
    * בונה לוח הוגן.
-   * input: { date, present:[id], constraints:{id:{dayOnly,nightOnly,from,to}}, posts, settings, history:boards, seed, tries,
+   * input: { date, present:[id], constraints:{id:{dayOnly,nightOnly,once,max,from,to}}, posts, settings, history:boards, seed, tries,
  *          pins:[{post, s, id}] — שיבוץ מראש,
  *          reserve:[id] — "רק כשחסר": מקבלים משמרת רק כשאין מישהו אחר שנח מספיק,
  *          allow:{post:[id]} — מי מותר בעמדה (למשל רק צוות המוצב). עמדה שלא מופיעה = כולם,
@@ -289,7 +296,7 @@
       const st = {};
       for (const id of present) {
         const h = H(id);
-        st[id] = { hours: 0, hard: 0, busy: [], lastEnd: h.lastEnd - base, lastEnd0: h.lastEnd - base, freeAt: h.freeAt - base, sameHour: 0, posts: {} };
+        st[id] = { guards: 0, hours: 0, hard: 0, busy: [], lastEnd: h.lastEnd - base, lastEnd0: h.lastEnd - base, freeAt: h.freeAt - base, sameHour: 0, posts: {} };
       }
       const slots = template.map(t => Object.assign({ s: t.s, e: t.e, post: t.post, need: t.need, names: [] }, t.rest ? { rest: t.rest } : {})); // rest נשמר בלוח — כדי שהמנוחה אחרי חמ״ל תיבדק גם למחרת
       let penalty = 0;
@@ -299,12 +306,12 @@
         if (j < 0 || !p.id) continue;
         const t = template[j], sl = slots[j];
         if (sl.names.includes(p.id) || sl.names.length >= t.need) continue;
-        const s = st[p.id] || (st[p.id] = { hours: 0, hard: 0, busy: [], lastEnd: H(p.id).lastEnd - base, freeAt: H(p.id).freeAt - base, posts: {} });
+        const s = st[p.id] || (st[p.id] = { guards: 0, hours: 0, hard: 0, busy: [], lastEnd: H(p.id).lastEnd - base, freeAt: H(p.id).freeAt - base, posts: {} });
         sl.names.push(p.id);
         s.busy.push([t.s, t.e]);
         s.freeAt = Math.max(s.freeAt, t.e + (+t.rest || 0));
         if (t.post === KITCHEN) s.hours += 3;
-        else { s.hours += (t.e - t.s) / 60; s.hard += t.hardMin / 60; s.posts[t.post] = (s.posts[t.post] || 0) + 1; }
+        else { s.guards++; s.hours += (t.e - t.s) / 60; s.hard += t.hardMin / 60; s.posts[t.post] = (s.posts[t.post] || 0) + 1; }
       }
       // לופ קבוע: כל משמרת לבא בתור
       for (const p in loops) {
@@ -315,9 +322,9 @@
           while (sl.names.length < t.need) {
             const id = L.ids[(L.start + c++) % L.ids.length];
             if (sl.names.includes(id)) break;
-            const s = st[id] || (st[id] = { hours: 0, hard: 0, busy: [], lastEnd: H(id).lastEnd - base, freeAt: H(id).freeAt - base, posts: {} });
+            const s = st[id] || (st[id] = { guards: 0, hours: 0, hard: 0, busy: [], lastEnd: H(id).lastEnd - base, freeAt: H(id).freeAt - base, posts: {} });
             sl.names.push(id);
-            s.busy.push([t.s, t.e]);
+            s.busy.push([t.s, t.e]); s.guards++;
             s.lastEnd = Math.max(s.lastEnd, t.e);
             s.hours += (t.e - t.s) / 60; s.hard += t.hardMin / 60; s.posts[t.post] = (s.posts[t.post] || 0) + 1;
           }
@@ -332,6 +339,9 @@
             if (sl.names.includes(id)) continue;
             if (allow[t.post] && !allow[t.post].has(id)) continue;
             if (!allowed(cons[id], t, c, start)) continue;
+            // "פעם אחת": לא במטבח, ולא שמירה שנייה
+            const mx = maxShifts(cons[id]);
+            if (mx < Infinity && (t.post === KITCHEN || s.guards >= mx)) continue;
             if (s.busy.some(([a, b]) => a < t.e && t.s < b)) continue;
             const h = H(id);
             const days = h.days + 1;
@@ -371,6 +381,7 @@
           s.busy.push([t.s, t.e]);
           s.freeAt = Math.max(s.freeAt, t.e + (+t.rest || 0));
           if (t.post === KITCHEN) { s.hours += 3; if (pickCost >= 1000) penalty += pickCost; continue; } // יום תורנות = פחות שמירות
+          s.guards++;
           s.hours += (t.e - t.s) / 60;
           s.hard += t.hardMin / 60;
           s.posts[t.post] = (s.posts[t.post] || 0) + 1;
@@ -462,6 +473,13 @@
       }
     });
     for (const id in per) {
+      const mx = maxShifts(cons[id]);
+      if (mx < Infinity) {
+        const g = per[id].filter(i => input.slots[i].post !== KITCHEN);
+        const k = per[id].find(i => input.slots[i].post === KITCHEN);
+        if (k != null) out.push({ level: 'warn', text: 'מסומן "פעם אחת" — לא תורן מטבח', slot: k, ids: [id] });
+        if (g.length > mx) out.push({ level: 'warn', text: mx === 0 ? 'כבר שמר (פעם אחת) בסידור של אתמול' : 'מסומן "פעם אחת" — משובץ ' + g.length + ' פעמים', slot: g[mx], ids: [id] });
+      }
       const list = per[id].map(i => input.slots[i]).map((sl, j) => ({ sl, i: per[id][j] })).sort((a, b) => a.sl.s - b.sl.s);
       const h = hist[id];
       let prevEnd = h ? h.lastEnd - base : -Infinity, freeAt = h ? h.freeAt - base : -Infinity;
@@ -535,7 +553,7 @@
     return { ids: [...ids], unknown };
   }
 
-  const api = { KITCHEN, kitchenRest, matchNames, DEFAULT_SETTINGS, hm, fmt, fmtDur, dayIndex, addDays, overlapDaily, buildSlots, summarizeHistory, schedule, check, stats, allowed, cfg };
+  const api = { KITCHEN, kitchenRest, matchNames, DEFAULT_SETTINGS, hm, fmt, fmtDur, dayIndex, addDays, overlapDaily, buildSlots, summarizeHistory, schedule, check, stats, allowed, maxShifts, cfg };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Scheduler = api;
 })(typeof self !== 'undefined' ? self : this);

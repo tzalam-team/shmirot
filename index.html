@@ -323,6 +323,7 @@ table.cal th.today{outline:2px solid var(--olive)}
       </div>
       <div class="actions" style="margin:16px 0">
         <button type="button" class="primary" id="tm-gen">⚙️ סדר שמירות</button>
+        <button type="button" id="tm-gen2">📆 סדר 48 שעות (יום + מחרת)</button>
         <span class="muted" id="tm-msg"></span>
       </div>
       <div id="tm-out" hidden>
@@ -333,6 +334,7 @@ table.cal th.today{outline:2px solid var(--olive)}
           <button type="button" class="small" id="tm-lock">🔒 נעל</button>
           <button type="button" class="small" id="tm-cancel">סגור</button>
         </div>
+        <div class="actions" id="tm-days" style="margin-bottom:8px"></div>
         <div id="tm-board"></div>
         <div class="warns" id="tm-warns" style="margin-top:10px"></div>
         <h3 style="margin-top:16px">סיכום ומנוחות</h3>
@@ -340,6 +342,7 @@ table.cal th.today{outline:2px solid var(--olive)}
         <div class="tablebox"><table id="tm-sum"></table></div>
         <div class="actions" style="margin-top:14px">
           <button type="button" class="primary" id="tm-copy">📋 העתק לוואטסאפ</button>
+          <button type="button" id="tm-copy2" hidden>📋 העתק את שני הימים (48 שעות)</button>
           <button type="button" class="danger" id="tm-del">מחק את הסידור של היום הזה</button>
         </div>
       </div>
@@ -431,7 +434,7 @@ table.cal th.today{outline:2px solid var(--olive)}
   </div>
 </div>
 
-<script src="scheduler.js?v=19"></script>
+<script src="scheduler.js?v=20"></script>
 <script>
 'use strict';
 const API_URL = 'https://script.google.com/macros/s/AKfycbwubPBm-VSoPr5C7eoI71PT5ykh6QT4lJWXbkmWKYU97vsowKmyLThe_NbyfuS-zILXfg/exec';
@@ -775,13 +778,14 @@ function renderPlan(){
   $('p-count').textContent = '(' + here + ' נמצאים מתוך ' + list.length + (g !== here ? ', ' + g + ' בסידור' : '') + ')';
   const item = s => {
     const on = E.present.has(s.id), c = E.constraints[s.id] || {}, open = E.open.has(s.id);
-    const badge = [c.dayOnly ? 'רק יום' : '', c.nightOnly ? 'רק לילה' : '', c.from ? 'מגיע ' + c.from : '', c.to ? 'עוזב ' + c.to : ''].filter(Boolean).join(' · ');
+    const badge = [c.dayOnly ? 'רק יום' : '', c.nightOnly ? 'רק לילה' : '', c.once ? 'פעם אחת' : '', c.from ? 'מגיע ' + c.from : '', c.to ? 'עוזב ' + c.to : ''].filter(Boolean).join(' · ');
     return '<div class="pitem' + (on ? '' : ' off') + '" data-id="' + esc(s.id) + '"><div class="top">' +
       '<label class="inline"><input type="checkbox" data-k="on"' + (on ? ' checked' : '') + '> <span>' + esc(s.name) + (s.note ? '<span class="tt">' + esc(s.note) + '</span>' : '') + '</span></label>' +
       (badge ? '<span class="badge">' + esc(badge) + '</span>' : '') +
       '<button type="button" class="gear" data-k="gear" aria-label="אילוצים">⚙</button></div>' +
       (open ? '<div class="con"><label class="inline"><input type="checkbox" data-k="dayOnly"' + (c.dayOnly ? ' checked' : '') + '> רק יום (בלי לילה)</label>' +
         '<label class="inline"><input type="checkbox" data-k="nightOnly"' + (c.nightOnly ? ' checked' : '') + '> רק לילה</label>' +
+        '<label class="inline"><input type="checkbox" data-k="once"' + (c.once ? ' checked' : '') + '> פעם אחת (שמירה אחת בלבד, בלי מטבח)</label>' +
         '<label>מגיע בשעה<input type="time" data-k="from" value="' + esc(c.from || '') + '"></label>' +
         '<label>עוזב בשעה<input type="time" data-k="to" value="' + esc(c.to || '') + '"></label>' +
         '<span class="muted" style="grid-column:1/-1;font-size:12px">עולה לשמירה רק ' + S.fmtDur(S.cfg(D.settings).moveBuffer) + ' אחרי שמגיע, ויורד לפחות ' + S.fmtDur(S.cfg(D.settings).moveBuffer) + ' לפני שעוזב.</span></div>' : '') +
@@ -899,10 +903,11 @@ $('p-list').addEventListener('change', e => {
   if (k === 'on') { e.target.checked ? E.present.add(id) : E.present.delete(id); }
   else {
     const c = E.constraints[id] = E.constraints[id] || {};
-    c[k] = (k === 'dayOnly' || k === 'nightOnly') ? e.target.checked : e.target.value;
+    c[k] = (k === 'dayOnly' || k === 'nightOnly' || k === 'once') ? e.target.checked : e.target.value;
     if (k === 'dayOnly' && c.dayOnly) c.nightOnly = false;
     if (k === 'nightOnly' && c.nightOnly) c.dayOnly = false;
-    if (!c.dayOnly && !c.nightOnly && !c.from && !c.to) delete E.constraints[id];
+    if (!c.once) delete c.once;
+    if (!c.dayOnly && !c.nightOnly && !c.once && !c.from && !c.to) delete E.constraints[id];
   }
   E.dirty = true; renderPlan();
 });
@@ -1160,6 +1165,7 @@ function tmOpen(date){
   // הגבלות (רק יום / רק לילה) נשארות כמו בסידור הקודם; שיבוץ מראש — לכל יום בנפרד
   const prev = tmBoards().filter(b => b.team === TM.team && b.date < date && b.cons).pop();
   TM.cons = JSON.parse(JSON.stringify(saved && saved.cons || (prev && prev.cons) || {}));
+  if (!(saved && saved.cons)) for (const id in TM.cons) delete TM.cons[id].max; // "כבר שמר אתמול" שייך רק ליום השני של 48 שעות
   TM.pins = saved && saved.pins ? saved.pins : [];
   TM.sel = null;
 }
@@ -1175,9 +1181,9 @@ function renderTeam(){
   $('tm-posts').innerHTML = withK(activePosts()).map(p => '<label class="inline"><input type="checkbox" data-pid="' + esc(p.id) + '"' + (TM.posts.has(p.id) ? ' checked' : '') + '> ' + esc(p.name) + '</label>').join('');
   const list = tmTeamSoldiers();
   $('tm-count').textContent = '(' + list.filter(s => TM.present.has(s.id)).length + ' מתוך ' + list.length + ')';
-  const conV = id => (TM.cons[id] || {}).nightOnly ? 'n' : (TM.cons[id] || {}).dayOnly ? 'd' : '';
+  const conV = id => (TM.cons[id] || {}).once ? 'o' : (TM.cons[id] || {}).nightOnly ? 'n' : (TM.cons[id] || {}).dayOnly ? 'd' : '';
   $('tm-list').innerHTML = list.length ? list.map(s => '<div class="pitem' + (TM.present.has(s.id) ? '' : ' off') + '"><div class="top"><label class="inline" style="flex:1"><input type="checkbox" data-sid="' + esc(s.id) + '"' + (TM.present.has(s.id) ? ' checked' : '') + '> <span>' + esc(s.name) + '</span></label>' +
-    '<select data-con="' + esc(s.id) + '" aria-label="הגבלה" style="width:auto">' + [['', 'רגיל'], ['d', '☀️ רק יום'], ['n', '🌙 רק לילה']].map(([v, t]) => '<option value="' + v + '"' + (conV(s.id) === v ? ' selected' : '') + '>' + t + '</option>').join('') + '</select></div></div>').join('')
+    '<select data-con="' + esc(s.id) + '" aria-label="הגבלה" style="width:auto">' + [['', 'רגיל'], ['d', '☀️ רק יום'], ['n', '🌙 רק לילה'], ['o', '1️⃣ פעם אחת']].map(([v, t]) => '<option value="' + v + '"' + (conV(s.id) === v ? ' selected' : '') + '>' + t + '</option>').join('') + '</select></div></div>').join('')
     : '<p class="muted">אין לוחמים בצוות הזה.</p>';
   tmRenderPins();
   renderTeamBoard();
@@ -1231,10 +1237,23 @@ const tmSettings = () => { const o = Object.assign({}, D.settings); o.kitchenCou
 function tmWarnings(){
   return S.check({ date: TM.date, slots: TM.slots, present: [...TM.present], constraints: TM.cons, settings: tmSettings(), history: tmHistory(), startMin: TM.start });
 }
+const tmIcon = id => { const c = TM.cons[id] || {}; return c.once ? ' 1️⃣' : c.nightOnly ? ' 🌙' : c.dayOnly ? ' ☀️' : ''; };
+const tmBoardOf = date => tmBoards().find(b => b.date === date && b.team === TM.team && (b.slots || []).length);
+/** שני הימים של 48 שעות: היום + מחר אם יש למחר סידור, אחרת אתמול + היום */
+function tmPair(){
+  const n = tmBoardOf(S.addDays(TM.date, 1)), p = tmBoardOf(S.addDays(TM.date, -1));
+  const cur = {date: TM.date, slots: TM.slots};
+  return n ? [cur, n] : p ? [p, cur] : null;
+}
 function renderTeamBoard(){
   $('tm-out').hidden = !TM.slots.length;
   $('tm-gen').textContent = TM.slots.length ? '🔀 סדר מחדש' : '⚙️ סדר שמירות';
   if (!TM.slots.length) return;
+  const nb = tmBoardOf(S.addDays(TM.date, 1)), pb = tmBoardOf(S.addDays(TM.date, -1));
+  $('tm-days').innerHTML = (pb ? '<button type="button" class="small" data-go="' + pb.date + '">→ ' + esc(dayLabel(pb.date)) + '</button>' : '') +
+    '<b style="padding:0 6px">' + esc(dayLabel(TM.date)) + '</b>' +
+    (nb ? '<button type="button" class="small" data-go="' + nb.date + '">' + esc(dayLabel(nb.date)) + ' ←</button>' : '');
+  $('tm-copy2').hidden = !tmPair();
   const W = tmWarnings(), flag = {};
   W.forEach(w => (w.ids.length ? w.ids : ['']).forEach(id => { const k = w.slot + '|' + id; flag[k] = flag[k] === 'bad' || w.level === 'bad' ? 'bad' : 'warn'; }));
   $('tm-board').innerHTML = boardTable({slots: TM.slots}, withK(D.posts), nameOf, { settings: D.settings, render: (id, i, k) => {
@@ -1248,7 +1267,7 @@ function renderTeamBoard(){
   const rows = tmTeamSoldiers().filter(s => TM.present.has(s.id)).map(s => ({ s, gi: gapInfo(TM.slots, s.id, hist[s.id] ? hist[s.id].lastEnd - base : -Infinity, minRest) }))
     .sort((a, b) => a.gi.min - b.gi.min || b.gi.hrs - a.gi.hrs);
   $('tm-sum').innerHTML = '<thead><tr><th>לוחם</th><th>שמירות</th><th>שעות</th><th>מנוחה מאתמול</th><th>מנוחה הכי קצרה</th><th>מתי ומנוחה ביניהן</th></tr></thead><tbody>' +
-    rows.map(({s, gi}) => '<tr><td>' + esc(s.name) + ((TM.cons[s.id] || {}).nightOnly ? ' 🌙' : (TM.cons[s.id] || {}).dayOnly ? ' ☀️' : '') + '</td><td class="num">' + gi.n + '</td><td class="num">' + gi.hrs.toFixed(1) +
+    rows.map(({s, gi}) => '<tr><td>' + esc(s.name) + tmIcon(s.id) + '</td><td class="num">' + gi.n + '</td><td class="num">' + gi.hrs.toFixed(1) +
       '</td><td>' + (gi.fromPrev == null ? '<span class="muted">–</span>' : gi.gap(gi.fromPrev)) + '</td><td>' + gapCell(gi) + '</td><td>' + (gi.chain || '<span class="muted">לא שומר</span>') + '</td></tr>').join('') + '</tbody>';
   const ed = $('tm-edit');
   if (!TM.sel) { ed.hidden = true; return; }
@@ -1257,7 +1276,9 @@ function renderTeamBoard(){
   $('tm-sel').innerHTML = '<option value="">החלף ב…</option>' + tmTeamSoldiers().filter(s => TM.present.has(s.id) && s.id !== cur).map(s => {
     const busy = TM.slots.some((o, j) => j !== TM.sel.i && o.names.includes(s.id) && o.s < sl.e && sl.s < o.e);
     const no = !S.allowed(TM.cons[s.id], sl, S.cfg(tmSettings()), TM.start);
-    const tag = busy ? ' (תפוס בזמן הזה)' : no ? ((TM.cons[s.id] || {}).nightOnly ? ' (רק לילה)' : ' (רק יום)') : '';
+    const mx = S.maxShifts(TM.cons[s.id]);
+    const full = mx < Infinity && (sl.post === S.KITCHEN || TM.slots.filter((o, j) => j !== TM.sel.i && o.post !== S.KITCHEN && o.names.includes(s.id)).length >= mx);
+    const tag = busy ? ' (תפוס בזמן הזה)' : no ? ((TM.cons[s.id] || {}).nightOnly ? ' (רק לילה)' : ' (רק יום)') : full ? ' (פעם אחת — כבר שומר)' : '';
     return '<option value="' + esc(s.id) + '">' + (tag ? '' : '✓ ') + esc(s.name) + tag + '</option>';
   }).join('') + (cur ? '<option value="__empty">— השאר ריק —</option>' : '');
   $('tm-lock').textContent = tmPinOf(sl, cur) ? '🔓 שחרר נעילה' : '🔒 נעל';
@@ -1276,7 +1297,7 @@ $('tm-list').addEventListener('change', e => {
   const cid = e.target.dataset.con;
   if (cid) {
     const v = e.target.value;
-    if (!v) delete TM.cons[cid]; else TM.cons[cid] = v === 'n' ? {nightOnly: true} : {dayOnly: true};
+    if (!v) delete TM.cons[cid]; else TM.cons[cid] = v === 'n' ? {nightOnly: true} : v === 'o' ? {once: true} : {dayOnly: true};
     tmSaveBoard(); renderTeamBoard(); return;
   }
   const id = e.target.dataset.sid; if (!id) return;
@@ -1291,13 +1312,46 @@ $('tm-gen').onclick = () => {
   if (TM.slots.length && !confirm('לסדר מחדש? הסידור הנוכחי יוחלף.')) return;
   $('tm-gen').disabled = true; $('tm-msg').textContent = 'מסדר…';
   setTimeout(() => {
-    const res = S.schedule({ date: TM.date, startMin: TM.start, present: [...TM.present], constraints: TM.cons, pins: TM.pins.filter(p => TM.present.has(p.id)), posts: tmPostList(), settings: tmSettings(), history: tmHistory(), tries: 400 });
-    TM.slots = res.slots; TM.sel = null; tmSaveBoard();
-    $('tm-gen').disabled = false; $('tm-msg').textContent = 'כל לחיצה נותנת סידור הוגן אחר.';
+    tmRun();
+    $('tm-gen').disabled = false;
+    $('tm-msg').textContent = tmBoardOf(S.addDays(TM.date, 1)) ? '⚠️ יש סידור גם ל' + dayLabel(S.addDays(TM.date, 1)) + ' — כדי שהמנוחה ביניהם תתאים, עדיף ללחוץ "סדר 48 שעות".' : 'כל לחיצה נותנת סידור הוגן אחר.';
     renderTeamBoard();
     $('tm-out').scrollIntoView({behavior: 'smooth', block: 'start'});
   }, 30);
 };
+function tmRun(){
+  const res = S.schedule({ date: TM.date, startMin: TM.start, present: [...TM.present], constraints: TM.cons, pins: TM.pins.filter(p => TM.present.has(p.id)), posts: tmPostList(), settings: tmSettings(), history: tmHistory(), tries: 400 });
+  TM.slots = res.slots; TM.sel = null; tmSaveBoard();
+}
+/* 48 שעות: מסדרים את היום, ואז את מחר כשהיום כבר נחשב (מנוחה, לילה קודם, מטבח, הוגנות) */
+$('tm-gen2').onclick = () => {
+  if (!TM.present.size) { toast('לא סומן אף לוחם'); return; }
+  if (!tmPostList().length && !TM.posts.has(S.KITCHEN)) { toast('לא נבחרה אף עמדה'); return; }
+  const d1 = TM.date, d2 = S.addDays(d1, 1);
+  if ((TM.slots.length || tmBoardOf(d2)) && !confirm('לסדר את ' + dayLabel(d1) + ' ואת ' + dayLabel(d2) + '? סידורים קיימים של הימים האלה יוחלפו.')) return;
+  $('tm-gen2').disabled = $('tm-gen').disabled = true; $('tm-msg').textContent = 'מסדר 48 שעות…';
+  setTimeout(() => {
+    tmRun();
+    // מחר: אותם לוחמים, עמדות, שעת התחלה והגבלות. "פעם אחת" שכבר שמר היום — לא שומר מחר
+    const used = new Set(TM.slots.filter(s => s.post !== S.KITCHEN).flatMap(s => s.names));
+    const cons = JSON.parse(JSON.stringify(TM.cons));
+    for (const id in cons) { delete cons[id].max; if (cons[id].once && used.has(id)) cons[id].max = 0; }
+    const keep = { present: [...TM.present], posts: [...TM.posts], start: TM.start };
+    tmOpen(d2);
+    TM.present = new Set(keep.present); TM.posts = new Set(keep.posts); TM.start = keep.start; TM.cons = cons;
+    tmRun();
+    tmOpen(d1);
+    $('tm-gen2').disabled = $('tm-gen').disabled = false;
+    $('tm-msg').textContent = '✅ סודרו שני ימים: ' + dayLabel(d1) + ' ו' + dayLabel(d2) + '. עוברים ביניהם עם הכפתורים מעל הלוח.';
+    renderTeam();
+    $('tm-out').scrollIntoView({behavior: 'smooth', block: 'start'});
+  }, 30);
+};
+$('tm-days').addEventListener('click', e => {
+  const b = e.target.closest('button[data-go]'); if (!b) return;
+  tmOpen(b.dataset.go); renderTeam();
+});
+$('tm-copy2').onclick = () => { const p = tmPair(); if (p) copy(p.map(b => boardText({date: b.date, slots: b.slots}, withK(D.posts), nameOf, {post: TM.team})).join('\n\n')); };
 $('tm-board').addEventListener('click', e => {
   const b = e.target.closest('button.nm'); if (!b) return;
   const i = +b.dataset.i, k = +b.dataset.k;

@@ -197,5 +197,52 @@ console.log('עמדה עם משמרת משלה ושעות פעילות');
   ok(sl.length === 6 && sl[0].s === 18 * 60 && sl[sl.length - 1].e === 30 * 60, 'פטרול רק 18:00–06:00 (' + sl.map(s => S.fmt(s.s)).join(', ') + ')');
 }
 
+console.log('פעם אחת');
+{
+  const ps = [{ id: 'g1', name: 'ש.ג', guards: 1, nightGuards: 1 }, { id: 'g2', name: 'דרומית', guards: 1, nightGuards: 1 }];
+  const ids = Array.from({ length: 8 }, (_, i) => 'o' + i); // מעט לוחמים — כולם צריכים כמה שמירות
+  const cons = { o0: { once: true }, o1: { once: true } };
+  let maxOnce = 0, kitchenOnce = 0, gotOne = 0;
+  for (let sd = 1; sd <= 10; sd++) {
+    const r = S.schedule({ date: '2026-12-03', present: ids, constraints: cons, posts: ps, settings: {}, history: [], seed: sd, tries: 60 });
+    for (const id of ['o0', 'o1']) {
+      const g = r.slots.filter(s => s.post !== S.KITCHEN && s.names.includes(id)).length;
+      maxOnce = Math.max(maxOnce, g); if (g === 1) gotOne++;
+      if (r.slots.some(s => s.post === S.KITCHEN && s.names.includes(id))) kitchenOnce++;
+    }
+  }
+  ok(maxOnce <= 1, '"פעם אחת" לא מקבל שמירה שנייה גם כשחסרים אנשים (מקסימום ' + maxOnce + ')');
+  ok(gotOne === 20, '"פעם אחת" כן מקבל שמירה אחת (' + gotOne + '/20)');
+  ok(kitchenOnce === 0, '"פעם אחת" לא תורן מטבח');
+  // שיבוץ מראש נספר: אם ננעל פעם אחת — לא מקבל עוד
+  const rp = S.schedule({ date: '2026-12-03', present: ids, constraints: cons, posts: ps, settings: {}, history: [], seed: 5, tries: 40, pins: [{ post: 'g1', s: 600, id: 'o0' }] });
+  const o0 = rp.slots.filter(s => s.names.includes('o0'));
+  ok(o0.length === 1 && o0[0].s === 600, 'שיבוץ מראש של "פעם אחת" — זו השמירה היחידה שלו');
+  // max:0 (בסידור 48 שעות, כבר שמר אתמול) — לא שומר בכלל
+  const r0 = S.schedule({ date: '2026-12-04', present: ids, constraints: { o0: { once: true, max: 0 } }, posts: ps, settings: {}, history: [], seed: 6, tries: 40 });
+  ok(!r0.slots.some(s => s.names.includes('o0')), 'max:0 — לא משובץ בכלל');
+  // check: אזהרה כששמים אותו פעמיים ידנית
+  const w = S.check({ date: '2026-12-03', present: ids, constraints: cons, slots: [
+    { s: 480, e: 600, post: 'g1', need: 1, names: ['o0'] }, { s: 1200, e: 1320, post: 'g2', need: 1, names: ['o0'] }] });
+  ok(w.some(x => x.text.includes('פעם אחת') && x.slot === 1 && x.ids[0] === 'o0'), 'אזהרה כש"פעם אחת" משובץ פעמיים: ' + (w.find(x => x.text.includes('פעם אחת')) || {}).text);
+  const w1 = S.check({ date: '2026-12-03', present: ids, constraints: cons, slots: [{ s: 480, e: 600, post: 'g1', need: 1, names: ['o0'] }] });
+  ok(!w1.some(x => x.text.includes('פעם אחת')), 'בלי אזהרה כשמשובץ פעם אחת');
+}
+
+console.log('48 שעות: יום ועוד יום');
+{
+  const ps = [{ id: 'g1', name: 'ש.ג', guards: 1, nightGuards: 1 }, { id: 'g2', name: 'דרומית', guards: 1, nightGuards: 1 }];
+  const ids = Array.from({ length: 12 }, (_, i) => 'h' + i);
+  const d1 = S.schedule({ date: '2026-12-03', present: ids, posts: ps, settings: {}, history: [], seed: 7, tries: 150 });
+  const b1 = { date: '2026-12-03', status: 'published', present: ids, slots: d1.slots };
+  const d2 = S.schedule({ date: '2026-12-04', present: ids, posts: ps, settings: {}, history: [b1], seed: 8, tries: 150 });
+  ok(!d2.warnings.some(w => w.text.includes('מנוחה')), 'מנוחה של 4 שעות נשמרת גם במעבר בין שני הימים');
+  const hrs = {}; for (const sl of d1.slots.concat(d2.slots)) if (sl.post !== S.KITCHEN) for (const id of sl.names) hrs[id] = (hrs[id] || 0) + (sl.e - sl.s) / 60;
+  const v = ids.map(id => hrs[id] || 0);
+  ok(Math.max(...v) - Math.min(...v) <= 4, 'הוגנות על פני 48 שעות: הפרש שעות ≤ 4 (' + Math.min(...v) + '–' + Math.max(...v) + ')');
+  const k = [d1, d2].map(r => r.slots.find(s => s.post === S.KITCHEN).names[0]);
+  ok(k[0] !== k[1], 'תורן מטבח שונה בכל יום');
+}
+
 console.log(fail ? '\n❌ ' + fail + ' בדיקות נכשלו' : '\n✅ כל הבדיקות עברו');
 process.exit(fail ? 1 : 0);
