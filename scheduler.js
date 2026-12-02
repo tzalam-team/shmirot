@@ -281,6 +281,7 @@
     const rand = rng(input.seed || Date.now());
     const reserve = new Set(input.reserve || []);
     const allow = allowSets(input.allow);
+    const bans = input.bans || [];
     const loops = {};
     for (const p in input.loops || {}) {
       const ids = (input.loops[p] || []).filter(Boolean);
@@ -354,6 +355,7 @@
             const s = st[id];
             if (sl.names.includes(id)) continue;
             if (allow[t.post] && !allow[t.post].has(id)) continue;
+            if (bans.some(b => b.post === t.post && b.s === t.s && b.id === id)) continue; // הסמל הוריד אותו מכאן
             if (!allowed(cons[id], t, c, start)) continue;
             // "פעם אחת": לא במטבח, ולא שמירה שנייה
             const mx = maxShifts(cons[id]);
@@ -442,6 +444,169 @@
       const score = penalty + 20 * variance(rates) + 30 * variance(hards) + reps + GAP_SCORE * gaps;
       return { slots, score };
     }
+  }
+
+
+  /* ---------- תיקון מקומי (אחרי שינוי ידני) ---------- */
+
+  /** האם שתי משמרות של אותו לוחם מתנגשות (חפיפה, מנוחה קצרה, חמ״ל, כללי מטבח) */
+  function clash(a, b, c) {
+    let x = a, y = b;
+    if (y.s < x.s || (y.s === x.s && y.e < x.e)) { x = b; y = a; }
+    if (x.e > y.s) return true; // חופפות
+    if (x.post === KITCHEN && y.post === KITCHEN) return y.s - x.e < c.minRest;
+    if (x.post === KITCHEN) return kitchenZone(kitchenAfter(x.e), y) === 'block';
+    if (y.post === KITCHEN) return y.s - x.e < kitchenRest(y.s, c);
+    if (y.s < x.e + (+x.rest || 0)) return true; // מנוחה ארוכה אחרי חמ״ל
+    return y.s - x.e < c.minRest;
+  }
+
+  /** שתי משמרות שמותר להשאיר "במצוקה": רק מנוחה קצרה רגילה (לפחות שעה), לא מטבח ולא מנוחה אחרי חמ״ל */
+  function softOk(a, b, c0) {
+    let x = a, y = b;
+    if (y.s < x.s) { x = b; y = a; }
+    if (x.e > y.s) return false;
+    if (x.post === KITCHEN || y.post === KITCHEN) return !clash(x, y, c0);
+    if (y.s < x.e + (+x.rest || 0)) return false;
+    return y.s - x.e >= 60;
+  }
+
+  /**
+   * תיקון מקומי: משנה רק את מה שחייב, ולא מסדר הכל מחדש.
+   * input: { date, startMin, slots, present, constraints, settings, history, pins, bans:[{post,s,id}], allow, reserve,
+   *          next: הלוח של מחר (אם יש, כדי לא לשבור מנוחה בבוקר),
+   *          changed: [id] — לוחמים שהסמל הזיז, fixed: [{i,id}] — מה שהסמל שם עכשיו (לא זז),
+   *          free: [i] — משבצות שצריך למלא (למשל אחרי "הורד") }
+   * מחזיר { slots, changes:[{i, from, to}], unfilled:[i] — נשארו ריקות, kept:[i] — אין מחליף ולכן נשאר מי שהיה (עם אזהרה) }
+   */
+  function repair(input) {
+    const c = cfg(input.settings);
+    const start = input.startMin == null ? c.dayStart : input.startMin;
+    const base = dayIndex(input.date) * DAY;
+    const slots = (input.slots || []).map(x => Object.assign({}, x, { names: (x.names || []).slice() }));
+    const cons = input.constraints || {};
+    const present = (input.present || []).filter(Boolean);
+    const hist = summarizeHistory(input.history, input.date, input.settings);
+    const allow = allowSets(input.allow);
+    const reserve = new Set(input.reserve || []);
+    const okI = i => Number.isInteger(+i) && slots[+i] != null;
+    const bans = input.bans || [], pins = input.pins || [], fixed = (input.fixed || []).filter(f => f && okI(f.i)).map(f => ({ i: +f.i, id: f.id }));
+    const banned = (sl, id) => bans.some(b => b.post === sl.post && b.s === sl.s && b.id === id);
+    const isFixed = (i, id) => fixed.some(f => f.i === i && f.id === id) || pins.some(p => p.post === slots[i].post && p.s === slots[i].s && p.id === id);
+    const next = ((input.next && input.next.slots) || []).map(x => Object.assign({}, x, { s: x.s + DAY, e: x.e + DAY, names: x.names || [] }));
+    const changes = [], unfilled = [], kept = [];
+    const mine = id => slots.map((sl, i) => ({ sl, i })).filter(x => x.sl.names.includes(id));
+    const take = (i, id) => { const k = slots[i].names.indexOf(id); if (k >= 0) { slots[i].names[k] = ''; changes.push({ i, from: id, to: '' }); } };
+    const put = (i, id) => {
+      const k = slots[i].names.findIndex(n => !n);
+      if (k >= 0) slots[i].names[k] = id; else slots[i].names.push(id);
+      const ch = changes.filter(x => x.i === i && !x.to).pop();
+      if (ch) ch.to = id; else changes.push({ i, from: '', to: id });
+    };
+    const queue = new Set((input.free || []).filter(okI).map(Number));
+
+    // 1. לוחם שהוזז: משמרות אחרות שלו שמתנגשות עם מה שהסמל שם עכשיו — משתחררות (חוץ מנעולות).
+    //    התנגשויות ישנות שהיו לפני השינוי (למשל כשחסרים אנשים) — לא נוגעים בהן.
+    const freedBy = {};
+    for (const id of new Set(input.changed || [])) {
+      if (!id) continue;
+      const now = fixed.filter(f => f.id === id && slots[f.i] && slots[f.i].names.includes(id)).map(f => slots[f.i]);
+      for (const x of mine(id)) {
+        if (isFixed(x.i, id)) continue;
+        if (now.some(k => k !== x.sl && clash(k, x.sl, c))) { take(x.i, id); queue.add(x.i); freedBy[x.i] = id; }
+      }
+      // "פעם אחת": אם יש לו יותר מדי — משחררים את מה שלא נעול
+      let mx = maxShifts(cons[id]);
+      if (mx < Infinity && mine(id).some(x => x.sl.post === KITCHEN && isFixed(x.i, id))) mx = 0; // "פעם אחת" שהסמל שם במטבח — בלי שמירות
+      if (mx < Infinity) {
+        const g = mine(id).filter(x => x.sl.post !== KITCHEN);
+        for (const x of g.filter(x => !isFixed(x.i, id)).reverse()) {
+          if (mine(id).filter(y => y.sl.post !== KITCHEN).length <= mx) break;
+          take(x.i, id); queue.add(x.i); freedBy[x.i] = id;
+        }
+      }
+    }
+
+    // האם לוחם יכול להיכנס למשבצת i בלי לשבור כלל (מתעלם מהמשבצת skip)
+    function feasible(id, i, skip) {
+      const sl = slots[i];
+      if (sl.names.includes(id) || banned(sl, id)) return false;
+      if (allow[sl.post] && !allow[sl.post].has(id)) return false;
+      if (!allowed(cons[id], sl, c, start)) return false;
+      const mx = maxShifts(cons[id]);
+      if (mx < Infinity && (sl.post === KITCHEN || mine(id).some(x => x.i !== skip && x.sl.post === KITCHEN) || mine(id).filter(x => x.i !== skip && x.sl.post !== KITCHEN).length >= mx)) return false;
+      const h = hist[id];
+      if (h) {
+        const le = h.lastEnd - base, fa = h.freeAt - base;
+        if (sl.s < fa || sl.s - le < (sl.post === KITCHEN ? kitchenRest(sl.s, c) : c.minRest)) return false;
+        if (sl.post === KITCHEN && h.kYest) return false;
+      }
+      for (const x of mine(id)) if (x.i !== skip && clash(x.sl, sl, c)) return false;
+      for (const o of next) if (o.names.includes(id) && (clash(sl, o, c) || (sl.post === KITCHEN && o.post === KITCHEN))) return false;
+      return true;
+    }
+    function cost(id, i) {
+      const sl = slots[i], h = hist[id] || { hours: 0, hard: 0, days: 0, kitchen: 0 }, days = (h.days || 0) + 1;
+      if (sl.post === KITCHEN) return 10 * h.kitchen + (reserve.has(id) ? 500 : 0);
+      let hrs = 0, hard = 0;
+      for (const x of mine(id)) if (x.sl.post !== KITCHEN) { hrs += (x.sl.e - x.sl.s) / 60; hard += overlapDaily(x.sl.s, x.sl.e, c.hardFrom, c.hardTo) / 60; }
+      const dur = (sl.e - sl.s) / 60, hm2 = overlapDaily(sl.s, sl.e, c.hardFrom, c.hardTo) / 60;
+      let v = 3 * (h.hours + hrs + dur) / days + (hm2 ? 4 * (h.hard + hard + hm2) / days : 0);
+      const ks = mine(id).find(x => x.sl.post === KITCHEN);
+      const win = ks && kitchenZone(kitchenAfter(ks.sl.e), sl) === 'win';
+      if (win) v -= 40;
+      else if (h.prevNight && overlapDaily(sl.s, sl.e, c.nightFrom, c.nightTo) > 0 && !(cons[id] && cons[id].nightOnly)) v += 600;
+      // עדיפות למי שנח יותר לפני ואחרי
+      let gap = 12 * 60;
+      for (const x of mine(id)) { if (x.sl.e <= sl.s) gap = Math.min(gap, sl.s - x.sl.e); if (x.sl.s >= sl.e) gap = Math.min(gap, x.sl.s - sl.e); }
+      if (h.lastEnd > -Infinity) gap = Math.min(gap, sl.s - (h.lastEnd - base));
+      v -= GAP_W * gap / 60;
+      if (reserve.has(id)) v += 500;
+      return v;
+    }
+
+    // 2. ממלאים את המשבצות הפנויות לפי הזמן
+    const order = [...queue].sort((a, b) => slots[a].s - slots[b].s || (slots[a].post === KITCHEN ? -1 : 1));
+    for (const i of order) {
+      const sl = slots[i];
+      while (sl.names.filter(Boolean).length < sl.need) {
+        let best = null, bc = Infinity;
+        for (const id of present) if (feasible(id, i)) { const v = cost(id, i); if (v < bc) { bc = v; best = id; } }
+        if (best) { put(i, best); continue; }
+        // 3. אין מי שפנוי: מחליפים שרשרת קצרה — לוחם שתפוס במשמרת אחת (לא נעולה) עובר לכאן, ומישהו אחר נכנס במקומו שם
+        let chain = null, cc = Infinity;
+        for (const id of present) {
+          if (sl.names.includes(id) || banned(sl, id) || (allow[sl.post] && !allow[sl.post].has(id)) || !allowed(cons[id], sl, c, start)) continue;
+          const blockers = mine(id).filter(x => clash(x.sl, sl, c));
+          if (blockers.length !== 1) continue;
+          const j = blockers[0].i;
+          if (isFixed(j, id) || slots[j].post === KITCHEN) continue;
+          // מנסים: מוציאים אותו מ-j ובודקים
+          const kj = slots[j].names.indexOf(id);
+          slots[j].names[kj] = '';
+          if (feasible(id, i)) {
+            sl.names.push(id);
+            for (const r of present) if (r !== id && feasible(r, j)) {
+              const v = cost(id, i) + cost(r, j);
+              if (v < cc) { cc = v; chain = { id, j, r }; }
+            }
+            sl.names.pop();
+          }
+          slots[j].names[kj] = id;
+        }
+        if (chain) { take(chain.j, chain.id); put(i, chain.id); put(chain.j, chain.r); continue; }
+        // אין מחליף: מי ששוחרר רק בגלל מנוחה קצרה חוזר למקומו (עדיף מנוחה קצרה עם אזהרה מאשר עמדה ריקה)
+        const back = freedBy[i];
+        if (back && !sl.names.includes(back) && maxShifts(cons[back]) === Infinity && mine(back).every(x => softOk(x.sl, sl, c))) {
+          put(i, back); kept.push(i); delete freedBy[i]; continue;
+        }
+        unfilled.push(i);
+        break;
+      }
+    }
+    // ניקוי: מחזירים "" במקום חסר, ומאחדים שינויים
+    for (const sl of slots) while (sl.names.length > sl.need && sl.names.includes('')) sl.names.splice(sl.names.indexOf(''), 1);
+    return { slots, changes: changes.filter(x => x.from !== x.to), unfilled, kept };
   }
 
   /** לופ: מאיפה ממשיכים — מי שבא אחרי האחרון שעשה את העמדה בלוח הקודם */
@@ -588,7 +753,7 @@
     return { ids: [...ids], unknown };
   }
 
-  const api = { KITCHEN, kitchenRest, matchNames, DEFAULT_SETTINGS, hm, fmt, fmtDur, dayIndex, addDays, overlapDaily, buildSlots, summarizeHistory, schedule, check, stats, allowed, maxShifts, kitchenAfter, kitchenZone, cfg };
+  const api = { KITCHEN, kitchenRest, matchNames, DEFAULT_SETTINGS, hm, fmt, fmtDur, dayIndex, addDays, overlapDaily, buildSlots, summarizeHistory, schedule, check, stats, allowed, maxShifts, kitchenAfter, kitchenZone, clash, repair, cfg };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Scheduler = api;
 })(typeof self !== 'undefined' ? self : this);

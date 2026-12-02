@@ -275,5 +275,45 @@ console.log('תורן מטבח: 22:00–00:00 אחרי המטבח, 8 שעות מ
   ok(w3.some(w => w.text === 'היה תורן מטבח גם אתמול'), 'אזהרה על מטבח יומיים ברצף');
 }
 
+console.log('תיקון מקומי אחרי שינוי ידני');
+{
+  const ps = [{ id: 'g1', name: 'ש.ג', guards: 1, nightGuards: 1 }, { id: 'g2', name: 'דרומית', guards: 1, nightGuards: 1 }];
+  const ids = Array.from({ length: 12 }, (_, i) => 'r' + i);
+  const base = { date: '2026-12-03', present: ids, posts: ps, settings: {}, history: [] };
+  const b = S.schedule(Object.assign({ seed: 9, tries: 100 }, base));
+  // הורדה: מוציאים מישהו, אוסרים עליו את המשבצת, ומבקשים למלא
+  const i = b.slots.findIndex(x => x.post === 'g1' && x.s === 600), who = b.slots[i].names[0];
+  const cut = b.slots.map(x => Object.assign({}, x, { names: x.names.slice() })); cut[i].names[0] = '';
+  const r = S.repair(Object.assign({ slots: cut, free: [i], bans: [{ post: 'g1', s: 600, id: who }] }, base));
+  ok(r.slots[i].names[0] && r.slots[i].names[0] !== who, 'הורדה: נכנס מחליף אחר (' + r.slots[i].names[0] + ')');
+  ok(r.changes.length <= 3 && r.slots.every((x, j) => j === i || r.changes.some(c => c.i === j) || x.names.join() === b.slots[j].names.join()), 'שאר הלוח לא השתנה (' + r.changes.length + ' שינויים)');
+  ok(!S.check(Object.assign({ slots: r.slots }, base)).some(w => w.level === 'bad'), 'אין משבצות ריקות או כפולות');
+  // שיבוץ ידני שיוצר התנגשות: שמים מישהו במשבצת צמודה למשמרת שלו
+  const j = b.slots.findIndex(x => x.post !== S.KITCHEN && x.s >= 600 && x.names[0]);
+  const x = b.slots[j].names[0];
+  const near = b.slots.findIndex(y => y.post !== S.KITCHEN && y !== b.slots[j] && !y.names.includes(x) && Math.abs(y.s - b.slots[j].e) < 120);
+  const man = b.slots.map(y => Object.assign({}, y, { names: y.names.slice() })); man[near].names[0] = x;
+  const r2 = S.repair(Object.assign({ slots: man, changed: [x], fixed: [{ i: near, id: x }] }, base));
+  ok(r2.slots[near].names[0] === x, 'שיבוץ ידני נשאר במקום');
+  ok(!r2.slots[j].names.includes(x) && r2.slots[j].names[0], 'המשמרת הצמודה שלו עברה למישהו אחר (' + r2.slots[j].names[0] + ')');
+  ok(!S.check(Object.assign({ slots: r2.slots }, base)).some(w => w.ids[0] === x && w.text.includes('מנוחה')), 'אין לו בעיית מנוחה');
+  // כשחסרים אנשים: שיבוץ ידני לא פותח חורים — אם אין מחליף, מי שהיה נשאר (עם אזהרה)
+  const few = ['f0', 'f1', 'f2', 'f3'];
+  const fb = { date: '2026-12-03', present: few, posts: ps, settings: { kitchenCount: 0 }, history: [] };
+  const b4 = S.schedule(Object.assign({ seed: 3, tries: 30 }, fb));
+  const emptyBefore = b4.slots.filter(x => x.names.some(n => !n)).length;
+  const sh = b4.slots.findIndex(x => x.names[0] === 'f0' && x.s > 600);
+  const tgt = b4.slots.findIndex(x => !x.names.includes('f0') && x.s === b4.slots[sh].e);
+  const m4 = b4.slots.map(y => Object.assign({}, y, { names: y.names.slice() })); const old4 = m4[tgt].names[0]; m4[tgt].names[0] = 'f0';
+  const r4 = S.repair(Object.assign({ slots: m4, changed: ['f0', old4], fixed: [{ i: tgt, id: 'f0' }] }, fb));
+  const newHoles = r4.slots.map((x, q) => q).filter(q => r4.slots[q].names.some(n => !n) && !b4.slots[q].names.some(n => !n));
+  ok(newHoles.every(q => r4.unfilled.includes(q)), 'כשחסרים אנשים — כל עמדה שנשארה ריקה מדווחת לסמל (' + newHoles.length + ')');
+  ok(r4.slots.every((x, q) => !x.names.includes('f0') || q === tgt || !S.clash(x, r4.slots[tgt], S.cfg({}))), 'ולא נשארת לו התנגשות עם השיבוץ החדש');
+  ok(r4.changes.length <= 4, 'ושינויים מעטים בלבד (' + r4.changes.length + ')');
+  // schedule מכבד הורדות
+  const r3 = S.schedule(Object.assign({ seed: 9, tries: 50, bans: [{ post: 'g1', s: 600, id: who }] }, base));
+  ok(!r3.slots.find(y => y.post === 'g1' && y.s === 600).names.includes(who), '"סדר מחדש" לא מחזיר את מי שהורד');
+}
+
 console.log(fail ? '\n❌ ' + fail + ' בדיקות נכשלו' : '\n✅ כל הבדיקות עברו');
 process.exit(fail ? 1 : 0);

@@ -79,6 +79,7 @@ tr.night td.time::after{content:" ☾";opacity:.7}
 td .nm + .nm{margin-inline-start:4px}
 button.nm{flex-direction:column;align-items:flex-start;gap:0;border:1px solid var(--line);background:var(--paper);color:var(--ink);min-height:32px;padding:3px 8px;font-size:14px;font-weight:400}
 button.nm.empty{border-style:dashed;border-color:var(--bad)}
+button.nm.chg{box-shadow:0 0 0 3px var(--ok);font-weight:700}
 button.nm.sel{outline:3px solid var(--sel);outline-offset:1px;font-weight:700}
 button.nm.flag{border-color:var(--warn);background:var(--warn-bg);color:var(--warn)}
 button.nm.flagbad{border-color:var(--bad);background:var(--bad-bg);color:var(--bad)}
@@ -279,7 +280,7 @@ table.cal th.today{outline:2px solid var(--olive)}
       </div>
 
       <div id="p-editor" hidden>
-        <p class="muted" style="margin:0 0 8px">לחץ על שם כדי להחליף אותו. לחיצה על שם שני מחליפה ביניהם.</p>
+        <p class="muted" style="margin:0 0 8px">לחץ על שם: <b>➖ הורד</b> = מוציאים אותו והאתר מכניס מחליף. <b>החלף ב…</b> = שמים מישהו אחר (ננעל 🔒). אחרי כל שינוי האתר מתקן <b>רק</b> את מה שנפגע — מה שהשתנה מסומן בירוק. לחיצה על שם שני מחליפה ביניהם.</p>
         <div id="p-board"></div>
         <div class="warns" id="p-warns" style="margin-top:10px"></div>
         <h3 style="margin-top:16px">סיכום היום</h3>
@@ -327,10 +328,13 @@ table.cal th.today{outline:2px solid var(--olive)}
         <span class="muted" id="tm-msg"></span>
       </div>
       <div id="tm-out" hidden>
-        <p class="muted" style="margin:0 0 8px">לחץ על שם כדי להחליף אותו. לחיצה על שם שני מחליפה ביניהם. אם יש להם עוד שמירות בהמשך — האתר ישאל אם להחליף ביניהם בכל הפעמים או רק בפעם הזאת.</p>
+        <p class="muted" style="margin:0 0 8px">לחץ על שם: <b>➖ הורד</b> = מוציאים אותו מהשמירה והאתר מכניס מחליף. <b>החלף ב…</b> = שמים מישהו אחר (הוא ננעל 🔒). אחרי כל שינוי האתר מתקן <b>רק</b> את מה שנפגע (מנוחה, חפיפה, מטבח) ולא מסדר הכל מחדש — מה שהשתנה מסומן בירוק. לחיצה על שם שני מחליפה ביניהם.</p>
+        <div class="chips" id="tm-bans" style="margin-bottom:8px"></div>
         <div class="row" id="tm-edit" hidden style="margin-bottom:8px;align-items:center">
           <span id="tm-what" style="flex:1;min-width:160px"></span>
           <select id="tm-sel" style="max-width:240px"></select>
+          <button type="button" class="small" id="tm-remove">➖ הורד מהשמירה</button>
+          <button type="button" class="small" id="tm-fill">🪄 מלא אוטומטית</button>
           <button type="button" class="small" id="tm-lock">🔒 נעל</button>
           <button type="button" class="small" id="tm-cancel">סגור</button>
         </div>
@@ -429,12 +433,14 @@ table.cal th.today{outline:2px solid var(--olive)}
   <div class="wrap">
     <span id="eb-what"></span>
     <select id="eb-sel"></select>
+    <button type="button" class="small" id="eb-remove">➖ הורד</button>
+    <button type="button" class="small" id="eb-fill">🪄 מלא</button>
     <button type="button" class="small" id="eb-lock">🔒 נעל</button>
     <button type="button" class="small" id="eb-cancel">סגור</button>
   </div>
 </div>
 
-<script src="scheduler.js?v=22"></script>
+<script src="scheduler.js?v=25"></script>
 <script>
 'use strict';
 const API_URL = 'https://script.google.com/macros/s/AKfycbwubPBm-VSoPr5C7eoI71PT5ykh6QT4lJWXbkmWKYU97vsowKmyLThe_NbyfuS-zILXfg/exec';
@@ -745,6 +751,7 @@ function openEditor(date){
     constraints: def ? def.constraints : JSON.parse(JSON.stringify(src ? src.constraints || {} : {})),
     slots: src ? JSON.parse(JSON.stringify(src.slots)) : [],
     pins: JSON.parse(JSON.stringify(src ? src.pins || [] : [])),
+    bans: [], chg: null, // הורדות ידניות: נשמרות רק עד שמחליפים יום / מרעננים
     roles: Object.assign({post: '', carmel: '', a: [], b: []}, (src && src.roles) || (D.boards.filter(x => x.date < date && (x.draft || x).roles).map(x => (x.draft || x).roles).pop()) || {}),
     open: new Set(), sel: null, dirty: false
   };
@@ -955,10 +962,10 @@ $('p-gen').onclick = () => {
   setTimeout(() => {
     const res = S.schedule({
       date: E.date, startMin: E.startMin, present: guarding(), constraints: effCons(),
-      posts: activePosts(), settings: D.settings, history: histBefore(E.date), tries: 400, pins: E.pins,
+      posts: activePosts(), settings: D.settings, history: histBefore(E.date), tries: 400, pins: E.pins, bans: E.bans,
       reserve: E.roles.post ? [] : guarding().filter(id => ruleOf(id) === 'רק כשחסר'), allow: allowMap(), loops: loopMap()
     });
-    E.slots = res.slots; E.sel = null; E.dirty = true;
+    E.slots = res.slots; E.sel = null; E.chg = null; E.dirty = true;
     $('p-gen').disabled = false; $('p-gen').textContent = '🔀 סדר מחדש';
     $('p-gen-msg').textContent = 'כל לחיצה נותנת סידור הוגן אחר.';
     renderPlan();
@@ -981,7 +988,7 @@ function renderBoardEditor(){
   $('p-board').innerHTML = (roleLine(E.roles) ? '<div class="kitchen">' + esc(roleLine(E.roles)) + '</div>' : '') + carmelTable(E.roles, nameOf) + boardTable({slots: E.slots}, withK(D.posts), nameOf, { settings: D.settings, render: (id, i, k) => {
     const f = flag[i + '|' + id];
     const sel = E.sel && E.sel.i === i && E.sel.k === k;
-    return '<button type="button" class="nm' + (!id ? ' empty' : '') + (f === 'bad' ? ' flagbad' : f ? ' flag' : '') + (sel ? ' sel' : '') +
+    return '<button type="button" class="nm' + (!id ? ' empty' : '') + (f === 'bad' ? ' flagbad' : f ? ' flag' : '') + (sel ? ' sel' : '') + (E.chg && E.chg.has(i + '|' + id) ? ' chg' : '') +
       '" data-i="' + i + '" data-k="' + k + '">' + (id ? (pinOf(E.slots[i], id) ? '🔒 ' : '') + esc(nameOf(id)) + '<span class="tt">' + esc(teamShort(teamOf(id))) + '</span>' : '+ ריק') + '</button>';
   }});
   const postName = id => (withK(D.posts).find(p => p.id === id) || {}).name || id;
@@ -1038,16 +1045,17 @@ function renderDaySummary(){
  * skip = המשבצות שכבר הוחלפו. pinOf/repin = כדי שנעילות יעברו עם השם.
  */
 function askSwapLater(slots, after, x, y, skip, pinOf, repin){
-  if (!x || !y || x === y) return;
+  if (!x || !y || x === y) return [];
   const later = slots.map((sl, j) => ({sl, j})).filter(({sl, j}) => !skip.includes(j) && sl.s > after && sl.names.some(n => n === x || n === y));
-  if (!later.length) return;
-  if (!confirm('להחליף בין ' + nameOf(x) + ' ל-' + nameOf(y) + ' גם בכל השמירות שאחרי ' + S.fmt(after) + ' (' + later.length + ')?\n\nאישור = בכל הפעמים\nביטול = רק הפעם הזאת')) return;
+  if (!later.length) return [];
+  if (!confirm('להחליף בין ' + nameOf(x) + ' ל-' + nameOf(y) + ' גם בכל השמירות שאחרי ' + S.fmt(after) + ' (' + later.length + ')?\n\nאישור = בכל הפעמים\nביטול = רק הפעם הזאת')) return [];
   for (const {sl} of later) sl.names.forEach((n, k) => {
     if (n !== x && n !== y) return;
     const p = pinOf(sl, n);
     sl.names[k] = n === x ? y : x;
     repin(p, sl.names[k]);
   });
+  return later.map(o => o.j);
 }
 
 $('p-board').addEventListener('click', e => {
@@ -1060,8 +1068,10 @@ $('p-board').addEventListener('click', e => {
     const pa = pinOf(a, x), pc = pinOf(c, y);
     a.names[E.sel.k] = y; c.names[k] = x;
     repin(pa, y); repin(pc, x);
-    askSwapLater(E.slots, Math.min(a.s, c.s), x, y, [E.sel.i, i], pinOf, repin);
-    E.sel = null; E.dirty = true; planStatus(); renderPins(); renderBoardEditor();
+    const more = askSwapLater(E.slots, Math.min(a.s, c.s), x, y, [E.sel.i, i], pinOf, repin);
+    const fixed = [E.sel.i, i].concat(more).flatMap(j => [x, y].filter(Boolean).filter(id => E.slots[j].names.includes(id)).map(id => ({i: j, id})));
+    E.bans = E.bans.filter(b => !((b.id === x && b.post === c.post && b.s === c.s) || (b.id === y && b.post === a.post && b.s === a.s)));
+    E.sel = null; planFix({changed: [x, y].filter(Boolean), fixed});
     return;
   }
   E.sel = E.sel ? null : {i, k};
@@ -1091,6 +1101,8 @@ function renderEditbar(){
     (cur ? '<option value="__empty">— השאר ריק —</option>' : '');
   $('eb-lock').textContent = pinOf(sl, cur) ? '🔓 שחרר נעילה' : '🔒 נעל';
   $('eb-lock').hidden = !cur;
+  $('eb-remove').hidden = !cur;
+  $('eb-fill').hidden = !!cur;
   bar.hidden = false;
 }
 $('eb-sel').onchange = e => {
@@ -1098,9 +1110,39 @@ $('eb-sel').onchange = e => {
   const sl = E.slots[E.sel.i], old = sl.names[E.sel.k] || '', pin = pinOf(sl, old);
   sl.names[E.sel.k] = v === '__empty' ? '' : v;
   repin(pin, sl.names[E.sel.k]);
-  if (v !== '__empty') askSwapLater(E.slots, sl.s, old, v, [E.sel.i], pinOf, repin);
-  E.sel = null; E.dirty = true; planStatus(); renderPins(); renderBoardEditor();
+  const i = E.sel.i; E.sel = null;
+  if (v === '__empty') { E.chg = null; E.dirty = true; planStatus(); renderPins(); renderBoardEditor(); return; }
+  // מי שהסמל שם בעצמו — ננעל, והאתר מתקן רק סביבו
+  E.bans = E.bans.filter(b => !(b.id === v && b.post === sl.post && b.s === sl.s));
+  if (!pinOf(sl, v)) E.pins.push({post: sl.post, s: sl.s, id: v});
+  const more = askSwapLater(E.slots, sl.s, old, v, [i], pinOf, repin);
+  planFix({changed: [v, old].filter(Boolean), fixed: [{i, id: v}].concat(more.flatMap(j => [old, v].filter(Boolean).filter(id => E.slots[j].names.includes(id)).map(id => ({i: j, id}))))});
 };
+$('eb-remove').onclick = () => {
+  if (!E.sel) return;
+  const i = E.sel.i, sl = E.slots[i], id = sl.names[E.sel.k]; if (!id) return;
+  const p = pinOf(sl, id); if (p) E.pins.splice(E.pins.indexOf(p), 1);
+  sl.names[E.sel.k] = '';
+  E.bans.push({post: sl.post, s: sl.s, id});
+  E.sel = null; planFix({free: [i]});
+};
+$('eb-fill').onclick = () => { if (!E.sel) return; const i = E.sel.i; E.sel = null; planFix({free: [i]}); };
+/** תיקון מקומי במסך הראשי: משנה רק את מה שנפגע */
+function planFix(o){
+  const before = E.slots.map(sl => sl.names.slice());
+  const nb = D.boards.find(x => x.date === S.addDays(E.date, 1));
+  const r = S.repair(Object.assign({ date: E.date, startMin: E.startMin, slots: E.slots, present: guarding(), constraints: effCons(), settings: D.settings, history: histBefore(E.date),
+    pins: E.pins, bans: E.bans, allow: allowMap(), reserve: E.roles.post ? [] : guarding().filter(id => ruleOf(id) === 'רק כשחסר'), next: nb ? (nb.draft || nb) : null }, o));
+  E.slots = r.slots; E.chg = new Set(); E.dirty = true;
+  const isFx = (i, id) => (o.fixed || []).some(f => f.i === i && f.id === id);
+  r.slots.forEach((sl, i) => sl.names.forEach((id, k) => { if (id && before[i][k] !== id && !isFx(i, id)) E.chg.add(i + '|' + id); }));
+  const pn = id => (withK(D.posts).find(p => p.id === id) || {}).name || id;
+  const lines = r.changes.filter(c => c.to && !isFx(c.i, c.to)).map(c => nameOf(c.to) + ' נכנס ל' + pn(r.slots[c.i].post) + ' ' + S.fmt(r.slots[c.i].s) + (c.from ? ' (במקום ' + nameOf(c.from) + ')' : ''));
+  if (r.kept.length) lines.push('אין מחליף פנוי ל' + r.kept.map(i => pn(r.slots[i].post) + ' ' + S.fmt(r.slots[i].s)).join(', ') + ' — נשאר מי שהיה (ראה אזהרות)');
+  planStatus(); renderPins(); renderBoardEditor();
+  if (r.unfilled.length) alert('לא נמצא מחליף בלי לשבור כללים ל-' + r.unfilled.map(i => pn(r.slots[i].post) + ' ' + S.fmt(r.slots[i].s)).join(', ') + '.\nהמשבצת נשארה ריקה — אפשר לבחור מישהו ידנית.');
+  else toast(lines.length ? '✅ תוקן: ' + lines.join(' · ') : '✅ אין צורך בשינויים נוספים');
+}
 $('eb-cancel').onclick = () => { E.sel = null; renderBoardEditor(); };
 /** שיבוץ נעול "נשאר במשבצת": אם מחליפים את מי שבה — השיבוץ עובר למחליף (או מתבטל אם ריק) */
 function repin(pin, newId){
@@ -1147,7 +1189,7 @@ const TM_KEY = 'shmirot-team-boards';
 const tmBoards = () => { try { return JSON.parse(LS.get(TM_KEY) || '[]'); } catch(e){ return []; } };
 function tmSaveBoard(){
   const all = tmBoards().filter(b => !(b.date === TM.date && b.team === TM.team));
-  if (TM.slots.length || TM.pins.length || Object.keys(TM.cons).length) all.push({ date: TM.date, team: TM.team, startMin: TM.start, present: [...TM.present], posts: [...TM.posts], slots: TM.slots, cons: TM.cons, pins: TM.pins, status: 'published' });
+  if (TM.slots.length || TM.pins.length || Object.keys(TM.cons).length) all.push({ date: TM.date, team: TM.team, startMin: TM.start, present: [...TM.present], posts: [...TM.posts], slots: TM.slots, cons: TM.cons, pins: TM.pins, bans: TM.bans, status: 'published' });
   LS.set(TM_KEY, JSON.stringify(all.filter(b => b.date >= S.addDays(TM.date, -30)).sort((a, b) => a.date < b.date ? -1 : 1)));
 }
 const tmHistory = () => tmBoards().filter(b => b.team === TM.team && b.date < TM.date);
@@ -1167,7 +1209,8 @@ function tmOpen(date){
   TM.cons = JSON.parse(JSON.stringify(saved && saved.cons || (prev && prev.cons) || {}));
   if (!(saved && saved.cons)) for (const id in TM.cons) delete TM.cons[id].max; // "כבר שמר אתמול" שייך רק ליום השני של 48 שעות
   TM.pins = saved && saved.pins ? saved.pins : [];
-  TM.sel = null;
+  TM.bans = saved && saved.bans ? saved.bans : [];
+  TM.sel = null; TM.chg = null;
 }
 function renderTeam(){
   if (!TM) {
@@ -1254,11 +1297,13 @@ function renderTeamBoard(){
     '<b style="padding:0 6px">' + esc(dayLabel(TM.date)) + '</b>' +
     (nb ? '<button type="button" class="small" data-go="' + nb.date + '">' + esc(dayLabel(nb.date)) + ' ←</button>' : '');
   $('tm-copy2').hidden = !tmPair();
+  $('tm-bans').innerHTML = TM.bans.map((b, i) => '<span class="pin">⛔ ' + esc(nameOf(b.id)) + ' לא ב' + esc(postNameOf(b.post)) + ' ' + S.fmt(b.s) + '<button type="button" data-unban="' + i + '" aria-label="בטל">✕</button></span>').join('');
   const W = tmWarnings(), flag = {};
   W.forEach(w => (w.ids.length ? w.ids : ['']).forEach(id => { const k = w.slot + '|' + id; flag[k] = flag[k] === 'bad' || w.level === 'bad' ? 'bad' : 'warn'; }));
   $('tm-board').innerHTML = boardTable({slots: TM.slots}, withK(D.posts), nameOf, { settings: D.settings, render: (id, i, k) => {
     const f = flag[i + '|' + id], sel = TM.sel && TM.sel.i === i && TM.sel.k === k;
-    return '<button type="button" class="nm' + (!id ? ' empty' : '') + (f === 'bad' ? ' flagbad' : f ? ' flag' : '') + (sel ? ' sel' : '') + '" data-i="' + i + '" data-k="' + k + '">' + (id ? (tmPinOf(TM.slots[i], id) ? '🔒 ' : '') + esc(nameOf(id)) : '+ ריק') + '</button>';
+    const chg = TM.chg && TM.chg.has(i + '|' + id);
+    return '<button type="button" class="nm' + (!id ? ' empty' : '') + (f === 'bad' ? ' flagbad' : f ? ' flag' : '') + (sel ? ' sel' : '') + (chg ? ' chg' : '') + '" data-i="' + i + '" data-k="' + k + '">' + (id ? (tmPinOf(TM.slots[i], id) ? '🔒 ' : '') + esc(nameOf(id)) : '+ ריק') + '</button>';
   }});
   $('tm-warns').innerHTML = W.length ? W.map(w => { const s = TM.slots[w.slot];
     return '<div class="' + (w.level === 'bad' ? 'bad' : '') + '">' + (w.level === 'bad' ? '⛔ ' : '⚠️ ') + (w.ids[0] ? esc(nameOf(w.ids[0])) + ' — ' : '') + esc(w.text) + ' · ' + TR(s.s, s.e) + ' ' + esc(postNameOf(s.post)) + '</div>'; }).join('')
@@ -1283,6 +1328,8 @@ function renderTeamBoard(){
   }).join('') + (cur ? '<option value="__empty">— השאר ריק —</option>' : '');
   $('tm-lock').textContent = tmPinOf(sl, cur) ? '🔓 שחרר נעילה' : '🔒 נעל';
   $('tm-lock').hidden = !cur;
+  $('tm-remove').hidden = !cur;
+  $('tm-fill').hidden = !!cur;
   ed.hidden = false;
 }
 $('tm-team').onchange = e => { TM.team = e.target.value; LS.set('shmirot-myteam', TM.team); tmOpen(TM.date); renderTeam(); };
@@ -1320,8 +1367,8 @@ $('tm-gen').onclick = () => {
   }, 30);
 };
 function tmRun(){
-  const res = S.schedule({ date: TM.date, startMin: TM.start, present: [...TM.present], constraints: TM.cons, pins: TM.pins.filter(p => TM.present.has(p.id)), posts: tmPostList(), settings: tmSettings(), history: tmHistory(), tries: 400 });
-  TM.slots = res.slots; TM.sel = null; tmSaveBoard();
+  const res = S.schedule({ date: TM.date, startMin: TM.start, present: [...TM.present], constraints: TM.cons, pins: TM.pins.filter(p => TM.present.has(p.id)), bans: TM.bans, posts: tmPostList(), settings: tmSettings(), history: tmHistory(), tries: 400 });
+  TM.slots = res.slots; TM.sel = null; TM.chg = null; tmSaveBoard();
 }
 /* 48 שעות: מסדרים את היום, ואז את מחר כשהיום כבר נחשב (מנוחה, לילה קודם, מטבח, הוגנות) */
 $('tm-gen2').onclick = () => {
@@ -1359,19 +1406,59 @@ $('tm-board').addEventListener('click', e => {
     const a = TM.slots[TM.sel.i], c = TM.slots[i], x = a.names[TM.sel.k] || '', y = c.names[k] || '';
     const pa = tmPinOf(a, x), pc = tmPinOf(c, y);
     a.names[TM.sel.k] = y; c.names[k] = x; tmRepin(pa, y); tmRepin(pc, x);
-    askSwapLater(TM.slots, Math.min(a.s, c.s), x, y, [TM.sel.i, i], tmPinOf, tmRepin);
-    TM.sel = null; tmRenderPins(); tmSaveBoard(); renderTeamBoard(); return;
+    const more = askSwapLater(TM.slots, Math.min(a.s, c.s), x, y, [TM.sel.i, i], tmPinOf, tmRepin);
+    const fixed = [TM.sel.i, i].concat(more).flatMap(j => [x, y].filter(Boolean).filter(id => TM.slots[j].names.includes(id)).map(id => ({i: j, id})));
+    tmUnban(x, c); tmUnban(y, a);
+    TM.sel = null; tmFix({changed: [x, y].filter(Boolean), fixed}); return;
   }
   TM.sel = TM.sel ? null : {i, k}; renderTeamBoard();
 });
 $('tm-sel').onchange = e => {
   const v = e.target.value; if (!v || !TM.sel) return;
-  const sl = TM.slots[TM.sel.i], old = sl.names[TM.sel.k] || '', pin = tmPinOf(sl, old);
+  const i = TM.sel.i, sl = TM.slots[i], old = sl.names[TM.sel.k] || '', pin = tmPinOf(sl, old);
   sl.names[TM.sel.k] = v === '__empty' ? '' : v;
   tmRepin(pin, sl.names[TM.sel.k]);
-  if (v !== '__empty') askSwapLater(TM.slots, sl.s, old, v, [TM.sel.i], tmPinOf, tmRepin);
-  TM.sel = null; tmSaveBoard(); tmRenderPins(); renderTeamBoard();
+  TM.sel = null;
+  if (v === '__empty') { TM.chg = null; tmSaveBoard(); tmRenderPins(); renderTeamBoard(); return; }
+  // מי שהסמל שם בעצמו — ננעל, והאתר מתקן סביבו
+  tmUnban(v, sl);
+  if (!tmPinOf(sl, v)) TM.pins.push({post: sl.post, s: sl.s, id: v});
+  const more = askSwapLater(TM.slots, sl.s, old, v, [i], tmPinOf, tmRepin);
+  const fixed = [{i, id: v}].concat(more.flatMap(j => [old, v].filter(Boolean).filter(id => TM.slots[j].names.includes(id)).map(id => ({i: j, id}))));
+  tmFix({changed: [v, old].filter(Boolean), fixed});
 };
+/* הורדה: מוציאים, זוכרים שלא להחזיר אותו לשם, וממלאים */
+$('tm-remove').onclick = () => {
+  if (!TM.sel) return;
+  const i = TM.sel.i, sl = TM.slots[i], id = sl.names[TM.sel.k]; if (!id) return;
+  const p = tmPinOf(sl, id); if (p) TM.pins.splice(TM.pins.indexOf(p), 1);
+  sl.names[TM.sel.k] = '';
+  TM.bans.push({post: sl.post, s: sl.s, id});
+  TM.sel = null;
+  tmFix({free: [i]});
+};
+$('tm-fill').onclick = () => { if (!TM.sel) return; const i = TM.sel.i; TM.sel = null; tmFix({free: [i]}); };
+function tmUnban(id, sl){ TM.bans = TM.bans.filter(b => !(b.id === id && b.post === sl.post && b.s === sl.s)); }
+$('tm-bans').addEventListener('click', e => {
+  const b = e.target.closest('button[data-unban]'); if (!b) return;
+  TM.bans.splice(+b.dataset.unban, 1); tmSaveBoard(); renderTeamBoard();
+});
+/** תיקון מקומי: משנה רק את מה שנפגע מהשינוי של הסמל */
+function tmFix(o){
+  const before = TM.slots.map(sl => sl.names.slice());
+  const nb = tmBoardOf(S.addDays(TM.date, 1));
+  const r = S.repair(Object.assign({ date: TM.date, startMin: TM.start, slots: TM.slots, present: [...TM.present], constraints: TM.cons, settings: tmSettings(), history: tmHistory(), pins: TM.pins.filter(p => TM.present.has(p.id)), bans: TM.bans, next: nb }, o));
+  TM.slots = r.slots;
+  TM.chg = new Set();
+  const lines = [];
+  r.slots.forEach((sl, i) => sl.names.forEach((id, k) => { if (id && before[i][k] !== id && !(o.fixed || []).some(f => f.i === i && f.id === id)) TM.chg.add(i + '|' + id); }));
+  for (const c of r.changes) if (c.to && !(o.fixed || []).some(f => f.i === c.i && f.id === c.to)) lines.push(nameOf(c.to) + ' נכנס ל' + postNameOf(r.slots[c.i].post) + ' ' + S.fmt(r.slots[c.i].s) + (c.from ? ' (במקום ' + nameOf(c.from) + ')' : ''));
+  tmSaveBoard(); tmRenderPins(); renderTeamBoard();
+  $('tm-msg').textContent = '';
+  if (r.kept.length) lines.push('אין מחליף פנוי ל' + r.kept.map(i => postNameOf(r.slots[i].post) + ' ' + S.fmt(r.slots[i].s)).join(', ') + ' — נשאר מי שהיה (מנוחה קצרה, ראה אזהרות)');
+  if (r.unfilled.length) alert('לא נמצא מחליף בלי לשבור כללים (מנוחה / מטבח / הגבלות) ל-' + r.unfilled.map(i => postNameOf(r.slots[i].post) + ' ' + S.fmt(r.slots[i].s)).join(', ') + '.\nהמשבצת נשארה ריקה — אפשר לבחור מישהו ידנית.');
+  else toast(lines.length ? '✅ תוקן: ' + lines.join(' · ') : '✅ אין צורך בשינויים נוספים');
+}
 $('tm-cancel').onclick = () => { TM.sel = null; renderTeamBoard(); };
 $('tm-copy').onclick = () => copy(boardText({date: TM.date, slots: TM.slots}, withK(D.posts), nameOf, {post: TM.team}));
 $('tm-del').onclick = () => { if (!confirm('למחוק את הסידור של ' + dayLabel(TM.date) + ' מהמכשיר?')) return; TM.slots = []; tmSaveBoard(); renderTeamBoard(); };
